@@ -1,5 +1,6 @@
 pub mod i_total;
 pub mod jsd;
+pub mod normalize;
 
 /// Plug-in Shannon entropy in bits, with optional Miller-Madow bias correction.
 /// Counts that sum to 0 return 0.

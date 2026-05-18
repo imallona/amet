@@ -57,15 +57,14 @@ read_amet_per_group <- function(cf_path, ft_path) {
                      na.strings = "NA", stringsAsFactors = FALSE)
     ft <- read.table(gzfile(ft_path), header = TRUE, sep = "\t",
                      na.strings = "NA", stringsAsFactors = FALSE)
-    i_cols <- grep("^i_[0-9]+$", names(cf), value = TRUE); k_max <- length(i_cols)
-    cf$i_norm <- cf$i_total / (k_max * shannon_binary(cf$mean_meth))
+    ## i_norm and jsd_norm come directly from amet (NA outside methylation
+    ## range [0.1, 0.9)).
     per_group <- cf %>%
         group_by(group) %>%
         summarise(i_total = mean(i_total, na.rm = TRUE),
                   i_norm = mean(i_norm, na.rm = TRUE),
                   mean_meth = mean(mean_meth, na.rm = TRUE),
                   .groups = "drop")
-    ft$jsd_norm <- ft$jsd / (2 * shannon_binary(ft$mean_meth_mean))
     list(per_group = per_group, ft = ft)
 }
 

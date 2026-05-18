@@ -107,15 +107,17 @@ cat("Major types:", length(unique(man$major_type)), "\n")
 ```
 
 ```{r load_amet_windows}
-## amet's window-scope per-(cell, window) i_total and mean_meth, read from
-## the HDF5 store built upstream (the raw cell_feature table is too large to
-## read whole). Per-window-per-group jsd is read later from win_feature,
-## where the per-annotation aggregation needs it.
+## amet's window-scope per-(cell, window) i_total, i_norm and mean_meth, read
+## from the HDF5 store built upstream (the raw cell_feature table is too large
+## to read whole). i_norm is amet's methylation-normalized within-cell score.
+## Per-window-per-group jsd is read later from win_feature, where the
+## per-annotation aggregation needs it.
 wd <- load_windows_h5(params$win_h5)
 ## Realize the HDF5-backed assays into memory once. The per-cell and
 ## per-annotation aggregations below would otherwise re-stream the whole
 ## column-chunked store on every colMeans, which is prohibitively slow.
 i_total_mat <- as.matrix(wd$i_total)
+i_norm_mat <- as.matrix(wd$i_norm)
 meth_mat <- as.matrix(wd$meth)
 
 keep_cols <- intersect(c("cell_id", "cell_class", "major_type", "region", "sub_type"),
@@ -140,11 +142,10 @@ print(table(cell_meta$major_type, useNA = "ifany"))
 cov_frac <- rowMeans(!is.na(meth_mat))
 keep_win <- cov_frac >= 0.7
 i_total_mat <- i_total_mat[keep_win, , drop = FALSE]
+i_norm_mat <- i_norm_mat[keep_win, , drop = FALSE]
 meth_mat <- meth_mat[keep_win, , drop = FALSE]
 cat("Windows after NA filter (>= 70% cells covered):", nrow(i_total_mat), "\n")
 ```
-
-<!-- amet i_total is per cell, from cell_feature.tsv.gz. No meth correction here. -->
 
 # QC
 
@@ -153,7 +154,7 @@ cell_df <- data.table(
   cell_id = cell_meta$cell_id,
   cell_class = cell_meta$cell_class,
   major_type = cell_meta$major_type,
-  mean_i_total = colMeans(i_total_mat, na.rm = TRUE),
+  mean_i_norm = colMeans(i_norm_mat, na.rm = TRUE),
   mean_meth = colMeans(meth_mat, na.rm = TRUE)
 )
 
@@ -162,30 +163,30 @@ write.csv(cell_df, "ecker_windows_per_cell_summary.csv", row.names = FALSE)
 
 
 ```{r itotal_by_class, fig.width = ng_fig_size(4, 1)$w, fig.height = ng_fig_size(4, 1)$h}
-ggplot(cell_df, aes(x = cell_class, y = mean_i_total, fill = cell_class)) +
+ggplot(cell_df, aes(x = cell_class, y = mean_i_norm, fill = cell_class)) +
   geom_violin(trim = FALSE, scale = "width") +
   geom_boxplot(width = 0.1, outlier.size = 0.5, alpha = 0.5) +
   scale_fill_manual(values = ecker_cell_class_pal) +
   theme_ng(base_size = 8) +
   theme(legend.position = "none") +
-  labs(y = expression("mean " * i[total]),
-       title = expression("Per-cell mean " * i[total] * " by cell class"))
+  labs(y = expression("mean " * i[norm]),
+       title = expression("Per-cell mean " * i[norm] * " by cell class"))
 ```
 
 ```{r meth_vs_itotal, fig.width = ng_fig_size(4, 1)$w, fig.height = ng_fig_size(4, 1)$h}
-ggplot(cell_df[is.finite(mean_meth) & is.finite(mean_i_total)],
-       aes(x = mean_meth, y = mean_i_total, color = cell_class)) +
+ggplot(cell_df[is.finite(mean_meth) & is.finite(mean_i_norm)],
+       aes(x = mean_meth, y = mean_i_norm, color = cell_class)) +
   geom_point(size = 0.4, alpha = 0.5) +
   scale_color_manual(values = ecker_cell_class_pal) +
   guides(color = guide_legend(override.aes = list(size = 2, alpha = 1), ncol = 2)) +
   theme_ng(base_size = 8) +
-  labs(x = "mean methylation", y = expression("mean " * i[total]),
-       title = expression("Global " * i[total] * " vs methylation per cell"))
+  labs(x = "mean methylation", y = expression("mean " * i[norm]),
+       title = expression("Global " * i[norm] * " vs methylation per cell"))
 ```
 
 # Per-annotation breakdowns
 
-Per cell, average i_total across windows that do (1) or do not (0) overlap
+Per cell, average i_norm across windows that do (1) or do not (0) overlap
 each annotation. Stratifies the within-cell score by genomic context (PMD-like
 H3K9me3, H3K27me3, gene bodies, etc.).
 
@@ -193,13 +194,13 @@ H3K9me3, H3K27me3, gene bodies, etc.).
 if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
   cat("Annotation matrix empty; skipping per-annotation breakdowns.\n")
 } else {
-  common_wins <- intersect(rownames(i_total_mat), rownames(ann_bin))
+  common_wins <- intersect(rownames(i_norm_mat), rownames(ann_bin))
   if (length(common_wins) == 0L) {
-    cat("No window overlap between i_total matrix and annotation matrix; skipping.\n")
+    cat("No window overlap between i_norm matrix and annotation matrix; skipping.\n")
   } else {
     ann_bin_sub <- ann_bin[common_wins, , drop = FALSE]
 
-    ## Per cell, average i_total and methylation over the windows that do (1)
+    ## Per cell, average i_norm and methylation over the windows that do (1)
     ## or do not (0) overlap each annotation.
     df_list <- lapply(colnames(ann_bin_sub), function(bf) {
       bin <- ann_bin_sub[[bf]]
@@ -207,9 +208,9 @@ if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
         rows <- common_wins[which(bin == b)]
         if (length(rows) == 0L) return(NULL)
         data.table(
-          cell_id = colnames(i_total_mat),
+          cell_id = colnames(i_norm_mat),
           bin = b,
-          mean_i_total = colMeans(i_total_mat[rows, , drop = FALSE], na.rm = TRUE),
+          mean_i_norm = colMeans(i_norm_mat[rows, , drop = FALSE], na.rm = TRUE),
           mean_meth = colMeans(meth_mat[rows, , drop = FALSE], na.rm = TRUE),
           annotation = sub("_bin$", "", bf)
         )
@@ -223,8 +224,8 @@ if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
     write.csv(df_ann, "ecker_windows_per_cell_by_annotation.csv", row.names = FALSE)
 
     print(
-      ggplot(df_ann[is.finite(mean_i_total)],
-             aes(x = cell_class, y = mean_i_total, fill = bin)) +
+      ggplot(df_ann[is.finite(mean_i_norm)],
+             aes(x = cell_class, y = mean_i_norm, fill = bin)) +
         geom_boxplot(outlier.size = 0.2, position = position_dodge(width = 0.8)) +
         scale_fill_manual(values = c("0" = "#bbbbbb", "1" = "#d95f02"),
                           name = "overlaps annotation") +
@@ -232,8 +233,8 @@ if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
         theme_ng(base_size = 7) +
         theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 6),
               legend.position = "bottom") +
-        labs(x = NULL, y = expression("mean " * i[total]),
-             title = expression("Per-cell mean " * i[total] *
+        labs(x = NULL, y = expression("mean " * i[norm]),
+             title = expression("Per-cell mean " * i[norm] *
                                 " by annotation overlap (binarised)"))
     )
   }
@@ -241,7 +242,7 @@ if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
 ```
 
 ```{r jsd_by_annotation, fig.width = ng_fig_size(4, 2)$w, fig.height = ng_fig_size(4, 2)$h}
-## Across-cell JSD aggregated by binarised annotation overlap, per group
+## Across-cell JSD_norm aggregated by binarised annotation overlap, per group
 ## (cell_class).
 if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
   cat("Annotation matrix empty; skipping per-annotation JSD aggregation.\n")
@@ -249,39 +250,41 @@ if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
   cat("win_feature missing; skipping JSD aggregation.\n")
 } else {
   win_feat <- fread(params$win_feature)
-  if (!"jsd" %in% colnames(win_feat) || nrow(win_feat) == 0L) {
-    cat("No jsd column in win_feature; skipping.\n")
+  if (!"jsd_norm" %in% colnames(win_feat) || nrow(win_feat) == 0L) {
+    cat("No jsd_norm column in win_feature; skipping.\n")
   } else {
     keep_feat <- intersect(win_feat$feature_id, rownames(ann_bin))
     if (length(keep_feat) == 0L) {
       cat("No window overlap between jsd table and annotation matrix; skipping.\n")
     } else {
-      jf <- win_feat[feature_id %in% keep_feat]
+      ## amet's window feature TSV already carries jsd_norm, the
+      ## methylation-normalized across-cell score (NA outside [0.1, 0.9)).
+      jf <- copy(win_feat[feature_id %in% keep_feat])
       ann_bin_sub <- ann_bin[keep_feat, , drop = FALSE]
 
-      jsd_df <- rbindlist(lapply(colnames(ann_bin_sub), function(bf) {
+      jsd_norm_df <- rbindlist(lapply(colnames(ann_bin_sub), function(bf) {
         bin <- ann_bin_sub[[bf]]
         names(bin) <- rownames(ann_bin_sub)
         tmp <- copy(jf)
         tmp[, bin := bin[feature_id]]
         tmp[, annotation := sub("_bin$", "", bf)]
-        tmp[!is.na(bin), .(jsd, bin, annotation,
+        tmp[!is.na(bin), .(jsd_norm, bin, annotation,
                           group = if ("group" %in% colnames(tmp)) group else "all")]
       }))
-      jsd_df$bin <- factor(jsd_df$bin, levels = c(0, 1))
+      jsd_norm_df$bin <- factor(jsd_norm_df$bin, levels = c(0, 1))
 
-      write.csv(jsd_df, "ecker_windows_jsd_by_annotation.csv", row.names = FALSE)
+      write.csv(jsd_norm_df, "ecker_windows_jsd_by_annotation.csv", row.names = FALSE)
 
       print(
-        ggplot(jsd_df, aes(x = annotation, y = jsd, fill = bin)) +
+        ggplot(jsd_norm_df, aes(x = annotation, y = jsd_norm, fill = bin)) +
           geom_boxplot(outlier.size = 0.2, position = position_dodge(width = 0.8)) +
           scale_fill_manual(values = c("0" = "#bbbbbb", "1" = "#1b9e77"),
                             name = "overlaps annotation") +
           theme_ng(base_size = 7) +
           theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 6),
                 legend.position = "bottom") +
-          labs(x = NULL, y = "jsd",
-               title = "Per-window JSD by annotation overlap (binarised)")
+          labs(x = NULL, y = "jsd_norm",
+               title = "Per-window JSD_norm by annotation overlap (binarised)")
       )
     }
   }

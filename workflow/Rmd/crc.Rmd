@@ -63,7 +63,7 @@ opts_chunk$set(
 )
 ```
 
-These are amet feature TSVs (per (subcat, cat, patient, location) combo). Per-cell `i_total` from cell_feature.tsv.gz captures within-cell heterogeneity; per-feature `jsd` from feature.tsv.gz captures across-cell heterogeneity.
+These are amet feature TSVs (per (subcat, cat, patient, location) combo). Per-cell `i_norm` (methylation-adjusted from `i_total` in cell_feature.tsv.gz) captures within-cell heterogeneity; per-feature `jsd_norm` (methylation-adjusted from `jsd` in feature.tsv.gz) captures across-cell heterogeneity.
 
 ```{r, import_short_reports}
 ## Filename layout: <patient>_<location>.<subcat>.<cat>.{cell_feature,feature}.tsv.gz
@@ -97,14 +97,17 @@ read_combo_cf <- function(fp) {
     message("[load_amet] skipping near-empty cell_feature file: ", fn)
     return(NULL)
   }
-  dt <- tryCatch(fread(fp, select = c("cell_id", "mean_meth", "i_total")),
+  dt <- tryCatch(fread(fp),
                  error = function(e) {
                    message("[load_amet] failed to read ", fn, ": ", conditionMessage(e))
                    NULL
                  })
   if (is.null(dt) || nrow(dt) == 0L) return(NULL)
+  ## i_norm is amet's methylation-normalized within-cell score, already a
+  ## column of cell_feature.tsv.gz (NA outside methylation range [0.1, 0.9)).
+  ## Aggregated per cell here.
   agg <- dt[, .(mean_meth = mean(mean_meth, na.rm = TRUE),
-                i_total = mean(i_total, na.rm = TRUE)),
+                i_norm = mean(i_norm, na.rm = TRUE)),
             by = cell_id]
   agg[, subcat := meta$subcat]
   agg[, cat := meta$cat]
@@ -149,12 +152,12 @@ cat("loaded", length(cf_files), "cell_feature TSVs and",
     length(fe_files), "feature TSVs from", params$features_dir, "\n")
 
 ## Long table `files` holds one row per (cell, annotation, patient,
-## location) with columns i_total + avg_meth, built from amet's per-cell
+## location) with columns i_norm + avg_meth, built from amet's per-cell
 ## Keep an `avg_meth` alias for chunks that still use that column name.
 files <- as.data.frame(feat_cf)
 files$annotation <- files$subcat
 files$avg_meth <- files$mean_meth
-files <- files[, c("i_total", "avg_meth", "annotation", "patient", "location")]
+files <- files[, c("i_norm", "avg_meth", "annotation", "patient", "location")]
 
 ## prettifies and sorts categorical vars
 harmonize_levels <- function(df) {
@@ -213,12 +216,12 @@ table(files$annotation, useNA = 'always')
 
 ```
 
-# i_total per cell {.tabset .tabset-pills}
+# i_norm per cell {.tabset .tabset-pills}
 
-amet's `i_total` is the per-cell-per-feature within-cell mutual information score from `cell_feature.tsv.gz`. The same `files` data frame loaded above is reused here directly.
+amet's `i_norm` is the methylation-adjusted per-cell-per-feature within-cell score, derived from `i_total` in `cell_feature.tsv.gz`. The same `files` data frame loaded above is reused here directly.
 
 ```{r, import_short_reports_norm}
-## i_total is already in `files`, so reuse the same data frame here.
+## i_norm is already in `files`, so reuse the same data frame here.
 ```
 
 ## Scatters by location and annotation
@@ -226,7 +229,7 @@ amet's `i_total` is the per-cell-per-feature within-cell mutual information scor
 ```{r}
 ggplot(
   files,
-  aes(y = i_total, x = avg_meth, color = location, shape = patient)
+  aes(y = i_norm, x = avg_meth, color = location, shape = patient)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   scale_color_brewer(palette = "Set1") +
@@ -234,7 +237,7 @@ ggplot(
   facet_wrap(~annotation) +
   labs(
     x = "avg. methylation",
-    y = expression(i[total])
+    y = expression(i[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng()
@@ -245,14 +248,14 @@ ggplot(
 ```{r, fig.width = 8, fig.height = 20}
 ggplot(
   files,
-  aes(y = i_total, x = avg_meth, color = location)
+  aes(y = i_norm, x = avg_meth, color = location)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   scale_color_brewer(palette = "Set1") +
   facet_grid(annotation ~ patient) +
   labs(
     x = "avg. methylation",
-    y = expression(i[total])
+    y = expression(i[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng() +
@@ -264,14 +267,14 @@ ggplot(
 ```{r, fig.width = 8, fig.height = 6}
 ggplot(
   subset(files, annotation %in% c("Lamin B1", "H3K27me3", "H3K9me3")),
-  aes(y = i_total, x = avg_meth, color = location)
+  aes(y = i_norm, x = avg_meth, color = location)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   scale_color_brewer(palette = "Set1") +
   facet_grid(annotation ~ patient) +
   labs(
     x = "avg. methylation",
-    y = expression(i[total])
+    y = expression(i[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng() +
@@ -286,7 +289,7 @@ ggplot(
 ```{r}
 ggplot(
     subset(files, grepl("^[0-9]{1,2}", annotation)),
-  aes(y = i_total, x = avg_meth, color = location, shape = patient)
+  aes(y = i_norm, x = avg_meth, color = location, shape = patient)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   scale_color_brewer(palette = "Set1") +
@@ -294,7 +297,7 @@ ggplot(
   facet_wrap(~annotation, ncol = 3, nrow = 5) +
   labs(
     x = "avg. methylation",
-    y = expression(i[total])
+    y = expression(i[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng()
@@ -308,7 +311,7 @@ ggplot(
 ```{r}
 ggplot(
     subset(files, !grepl("^[0-9]{1,2}", annotation)),
-  aes(y = i_total, x = avg_meth, color = location, shape = patient)
+  aes(y = i_norm, x = avg_meth, color = location, shape = patient)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   scale_color_brewer(palette = "Set1") +
@@ -316,7 +319,7 @@ ggplot(
   facet_wrap(~annotation, ncol = 3, nrow = 5) +
   labs(
     x = "avg. methylation",
-    y = expression(i[total])
+    y = expression(i[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng()
@@ -324,18 +327,18 @@ ggplot(
 
 ## Others  {.tabset .tabset-pills}
 
-### i_total boxes by location and annotation - crc01
+### i_norm boxes by location and annotation - crc01
 
 ```{r, fig.width = 9, fig.height = 5}
 ggplot(
   subset(files, patient == "CRC01"),
-  aes(y = i_total, x = annotation, color = location)
+  aes(y = i_norm, x = annotation, color = location)
 ) +
   geom_boxplot(
     outlier.size = 0.6,
     outlier.alpha = 0.3
   ) +
-  labs(y = expression(i[total])) +
+  labs(y = expression(i[norm])) +
   geom_jitter(
     position = position_dodge(width = 0.75),
     size = 0.6, alpha = 0.3
@@ -373,9 +376,9 @@ ranges <- as.data.frame(files %>%
    filter(patient == "CRC01") %>%
    group_by(compartment = annotation, location) %>%
    summarise(
-     i_total_mean = mean(i_total, na.rm = TRUE),
-     i_total_min = min(i_total, na.rm = TRUE),
-     i_total_max = max(i_total, na.rm = TRUE),
+     i_norm_mean = mean(i_norm, na.rm = TRUE),
+     i_norm_min = min(i_norm, na.rm = TRUE),
+     i_norm_max = max(i_norm, na.rm = TRUE),
      meth_mean = mean(avg_meth, na.rm = TRUE),
      meth_min = min(avg_meth, na.rm = TRUE),
      meth_max = max(avg_meth, na.rm = TRUE)))
@@ -383,97 +386,101 @@ ranges <- as.data.frame(files %>%
 ggplot(ranges, aes(color = location)) +
   ## horizontal segment: range of methylations for that location/compartment
   geom_segment(
-    aes(x = meth_min, xend = meth_max, y = i_total_mean, yend = i_total_mean),
+    aes(x = meth_min, xend = meth_max, y = i_norm_mean, yend = i_norm_mean),
     linewidth = 0.6, alpha = 1
   ) +
-  # vertical segment: range of i_total for that location/compartment
+  # vertical segment: range of i_norm for that location/compartment
   geom_segment(
-    aes(x = meth_mean, xend = meth_mean, y = i_total_min, yend = i_total_max),
+    aes(x = meth_mean, xend = meth_mean, y = i_norm_min, yend = i_norm_max),
     linewidth = 0.6, alpha = 1
   ) +
   # center point
   geom_point(
-    aes(x = meth_mean, y = i_total_mean),
+    aes(x = meth_mean, y = i_norm_mean),
     shape = 3, size = 1.2
   ) +
   scale_color_brewer(palette = "Dark2") +
-  labs(x = "DNA methylation", y = expression(i[total])) +
+  labs(x = "DNA methylation", y = expression(i[norm])) +
   facet_wrap(~ compartment) +
   theme_ng()
 
 ```
 
 ```{r}
-i_total_long <- files
+i_norm_long <- files
 ```
 
-## i_total within methylation bins {.tabset .tabset-pills}
+## i_norm within methylation bins {.tabset .tabset-pills}
 
-Boxplots of i_total stratified by 0.1-wide average methylation bins, colored by
-location. Persistent differences within bins show that i_total captures
+Boxplots of i_norm stratified by 0.1-wide average methylation bins, colored by
+location. Persistent differences within bins show that i_norm captures
 heterogeneity beyond average methylation level.
 
 ### All annotations
 
-```{r i_total_meth_bins_all, fig.width = ng_fig_size(5, 6)$w, fig.height = ng_fig_size(5, 6)$h}
-i_total_long %>%
+```{r i_norm_meth_bins_all, fig.width = ng_fig_size(5, 6)$w, fig.height = ng_fig_size(5, 6)$h}
+i_norm_long %>%
   mutate(meth_bin = cut(avg_meth, breaks = seq(0, 1, 0.1), include.lowest = TRUE)) %>%
-  filter(!is.na(meth_bin), !is.na(i_total)) %>%
-  ggplot(aes(x = meth_bin, y = i_total, fill = location)) +
+  filter(!is.na(meth_bin), !is.na(i_norm)) %>%
+  ggplot(aes(x = meth_bin, y = i_norm, fill = location)) +
   geom_boxplot(outlier.size = 0.3, outlier.alpha = 0.2) +
   scale_fill_brewer(palette = "Set1") +
   facet_wrap(~annotation) +
-  labs(x = "avg. methylation bin", y = expression(i[total])) +
+  labs(x = "avg. methylation bin", y = expression(i[norm])) +
   theme_ng() +
   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
 ```
 
 ### CRC01 only
 
-```{r i_total_meth_bins_crc01, fig.width = ng_fig_size(5, 6)$w, fig.height = ng_fig_size(5, 6)$h}
-i_total_long %>%
+```{r i_norm_meth_bins_crc01, fig.width = ng_fig_size(5, 6)$w, fig.height = ng_fig_size(5, 6)$h}
+i_norm_long %>%
   filter(patient == "CRC01") %>%
   mutate(meth_bin = cut(avg_meth, breaks = seq(0, 1, 0.1), include.lowest = TRUE)) %>%
-  filter(!is.na(meth_bin), !is.na(i_total)) %>%
-  ggplot(aes(x = meth_bin, y = i_total, fill = location)) +
+  filter(!is.na(meth_bin), !is.na(i_norm)) %>%
+  ggplot(aes(x = meth_bin, y = i_norm, fill = location)) +
   geom_boxplot(outlier.size = 0.3, outlier.alpha = 0.2) +
   scale_fill_brewer(palette = "Set1") +
   facet_wrap(~annotation) +
-  labs(x = "avg. methylation bin", y = expression(i[total])) +
+  labs(x = "avg. methylation bin", y = expression(i[norm])) +
   theme_ng() +
   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
 ```
 
-# Per-group median jsd {.tabset .tabset-pills}
+# Per-group median jsd_norm {.tabset .tabset-pills}
 
-amet's per-feature `jsd` from feature.tsv.gz captures across-cell heterogeneity. amet's feature TSV has many rows per group, so aggregate to one row per (annotation, patient, location) with `median(jsd)`.
+amet's per-feature `jsd_norm` (methylation-adjusted from `jsd` in feature.tsv.gz) captures across-cell heterogeneity. amet's feature TSV has many rows per group, so aggregate to one row per (annotation, patient, location) with `median(jsd_norm)`.
 
 ```{r, eval = TRUE}
-jsd_median_long <- as.data.frame(
-  as.data.table(feat_fe)[
-    , .(median_jsd = median(jsd, na.rm = TRUE),
+## jsd_norm is amet's methylation-normalized across-cell score, already a
+## column of feature.tsv.gz (NA outside methylation range [0.1, 0.9)).
+feat_fe_norm <- as.data.table(feat_fe)
+
+jsd_norm_median_long <- as.data.frame(
+  feat_fe_norm[
+    , .(median_jsd_norm = median(jsd_norm, na.rm = TRUE),
         median_avg_meth = median(mean_meth_mean, na.rm = TRUE)),
     by = .(annotation = subcat, patient, location)
   ]
 )
 
-jsd_median_long <- harmonize_levels(jsd_median_long)
+jsd_norm_median_long <- harmonize_levels(jsd_norm_median_long)
 ```
 
 ## Scatters by location and annotation
 
 ```{r}
 ggplot(
-  jsd_median_long,
-  aes(y = median_jsd, x = median_avg_meth, color = location, shape = patient)
+  jsd_norm_median_long,
+  aes(y = median_jsd_norm, x = median_avg_meth, color = location, shape = patient)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   scale_color_brewer(palette = "Set1") +
-  scale_shape_manual(values = 1:nlevels(jsd_median_long$patient)) +
+  scale_shape_manual(values = 1:nlevels(jsd_norm_median_long$patient)) +
   facet_wrap(~annotation) +
   labs(
     x = "median average methylation",
-    y = "median jsd"
+    y = expression("median " * jsd[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng()
@@ -483,13 +490,13 @@ ggplot(
 
 ```{r}
 ggplot(
-  jsd_median_long,
-  aes(y = median_jsd, x = median_avg_meth, color = location)
+  jsd_norm_median_long,
+  aes(y = median_jsd_norm, x = median_avg_meth, color = location)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   labs(
     x = "median average methylation",
-    y = "median jsd"
+    y = expression("median " * jsd[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng() +
@@ -504,16 +511,16 @@ ggplot(
 
 ```{r}
 ggplot(
-    subset(jsd_median_long, grepl("^[0-9]{1,2}", annotation)),
-  aes(y = median_jsd, x = median_avg_meth, color = location, shape = patient)
+    subset(jsd_norm_median_long, grepl("^[0-9]{1,2}", annotation)),
+  aes(y = median_jsd_norm, x = median_avg_meth, color = location, shape = patient)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   scale_color_brewer(palette = "Set1") +
-  scale_shape_manual(values = 1:nlevels(jsd_median_long$patient)) +
+  scale_shape_manual(values = 1:nlevels(jsd_norm_median_long$patient)) +
   facet_wrap(~annotation, ncol = 3, nrow = 5) +
   labs(
     x = "median avg. methylation",
-    y = "median jsd"
+    y = expression("median " * jsd[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng()
@@ -526,16 +533,16 @@ ggplot(
 
 ```{r}
 ggplot(
-    subset(jsd_median_long, !grepl("^[0-9]{1,2}", annotation)),
-  aes(y = median_jsd, x = median_avg_meth, color = location, shape = patient)
+    subset(jsd_norm_median_long, !grepl("^[0-9]{1,2}", annotation)),
+  aes(y = median_jsd_norm, x = median_avg_meth, color = location, shape = patient)
 ) +
   geom_point(size = 0.9, alpha = 0.2) +
   scale_color_brewer(palette = "Set1") +
-  scale_shape_manual(values = 1:nlevels(jsd_median_long$patient)) +
+  scale_shape_manual(values = 1:nlevels(jsd_norm_median_long$patient)) +
   facet_wrap(~annotation, ncol = 3, nrow = 5) +
   labs(
     x = "median avg. methylation",
-    y = "median jsd"
+    y = expression("median " * jsd[norm])
   ) +
   guides(color = guide_legend(override.aes = list(size = 2))) +
   theme_ng()
@@ -543,16 +550,16 @@ ggplot(
 
 # Attempt to assemble these all
 
-amet ships i_total (per cell) and jsd (per group). The long tables `i_total_long` and `jsd_median_long` carry per-cell and per-group data respectively.
+amet ships i_norm (per cell) and jsd_norm (per group), both methylation-adjusted. The long tables `i_norm_long` and `jsd_norm_median_long` carry per-cell and per-group data respectively.
 
 ```{r}
-str(jsd_median_long)
-str(i_total_long)
+str(jsd_norm_median_long)
+str(i_norm_long)
 ```
 
 ```{r save_for_emanuel}
-saveRDS(list(jsd_median_long = jsd_median_long,
-             i_total_long = i_total_long),
+saveRDS(list(jsd_norm_median_long = jsd_norm_median_long,
+             i_norm_long = i_norm_long),
         file = "crc_entropy_summaries.rds")
 ```
 
@@ -571,8 +578,8 @@ make_hm_mat <- function(df, value_col) {
   mat
 }
 
-hm_i_total <- make_hm_mat(i_total_long, "i_total")
-hm_jsd <- make_hm_mat(jsd_median_long, "median_jsd")
+hm_i_norm <- make_hm_mat(i_norm_long, "i_norm")
+hm_jsd_norm <- make_hm_mat(jsd_norm_median_long, "median_jsd_norm")
 
 safe_ramp <- function(mat, cols) {
   vals <- mat[is.finite(mat)]
@@ -583,21 +590,21 @@ safe_ramp <- function(mat, cols) {
   colorRamp2(q, cols)
 }
 
-col_i_total <- safe_ramp(hm_i_total, c("#2166AC", "white", "#B2182B"))
-col_jsd <- safe_ramp(hm_jsd, c("#4DAC26", "white", "#D01C8B"))
+col_i_norm <- safe_ramp(hm_i_norm, c("#2166AC", "white", "#B2182B"))
+col_jsd <- safe_ramp(hm_jsd_norm, c("#4DAC26", "white", "#D01C8B"))
 
-if (!is.null(col_i_total) && !is.null(col_jsd) &&
-    nrow(hm_i_total) > 0 && nrow(hm_jsd) > 0) {
+if (!is.null(col_i_norm) && !is.null(col_jsd) &&
+    nrow(hm_i_norm) > 0 && nrow(hm_jsd_norm) > 0) {
   draw(
-    Heatmap(hm_i_total, name = "i_total", col = col_i_total,
+    Heatmap(hm_i_norm, name = "i_norm", col = col_i_norm,
             cluster_columns = FALSE,
             row_names_gp = gpar(fontsize = 7),
             column_names_gp = gpar(fontsize = 7)) +
-    Heatmap(hm_jsd, name = "jsd", col = col_jsd,
+    Heatmap(hm_jsd_norm, name = "jsd_norm", col = col_jsd,
             cluster_rows = FALSE, cluster_columns = FALSE,
             show_row_names = FALSE,
             column_names_gp = gpar(fontsize = 7)),
-    column_title = "Median i_total and jsd per annotation x location"
+    column_title = "Median i_norm and jsd_norm per annotation x location"
   )
 } else {
   message("summary_heatmap: insufficient variation in heatmap matrices, skipping draw")
@@ -610,23 +617,23 @@ if (!is.null(col_i_total) && !is.null(col_jsd) &&
 
 library(dplyr)
 
-adj_df <- i_total_long %>%
-  left_join(jsd_median_long,
+adj_df <- i_norm_long %>%
+  left_join(jsd_norm_median_long,
             by = c("annotation", "patient", "location"),
-            suffix = c("_i_total", "_jsd"))
+            suffix = c("_i_norm", "_jsd"))
 
 head(adj_df)
 ggplot(
     adj_df,
-    aes(x = median_jsd, y = i_total,
+    aes(x = median_jsd_norm, y = i_norm,
         color = location, shape = patient)
 ) +
     scale_shape_manual(values = 1:nlevels(adj_df$patient)) +
     geom_point(size = 0.8) +
     facet_wrap(~annotation, ncol = 4) +
     labs(
-        x = "median jsd",
-        y = expression(i[total])
+        x = expression("median " * jsd[norm]),
+        y = expression(i[norm])
     ) +
   theme_ng()
 
@@ -637,22 +644,22 @@ ggplot(
 variation <- adj_df %>%
     group_by(annotation) %>%
     summarise(
-        jsd_range = max(median_jsd, na.rm = TRUE) -
-            min(median_jsd, na.rm = TRUE),
-        i_total_range = max(i_total, na.rm = TRUE) -
-            min(i_total, na.rm = TRUE),
-        jsd_sd = sd(median_jsd, na.rm = TRUE),
-        i_total_sd = sd(i_total, na.rm = TRUE)
+        jsd_norm_range = max(median_jsd_norm, na.rm = TRUE) -
+            min(median_jsd_norm, na.rm = TRUE),
+        i_norm_range = max(i_norm, na.rm = TRUE) -
+            min(i_norm, na.rm = TRUE),
+        jsd_norm_sd = sd(median_jsd_norm, na.rm = TRUE),
+        i_norm_sd = sd(i_norm, na.rm = TRUE)
     )
 
 head(variation)
 
-ggplot(variation, aes(x = jsd_range, y = i_total_range, label = annotation)) +
+ggplot(variation, aes(x = jsd_norm_range, y = i_norm_range, label = annotation)) +
     geom_point() +
     ggrepel::geom_text_repel() +
     labs(
-        x = "jsd range aggregating all biopsy sites",
-        y = expression(i[total] * " range aggregating all biopsy sites"),
+        x = expression(jsd[norm] * " range aggregating all biopsy sites"),
+        y = expression(i[norm] * " range aggregating all biopsy sites"),
         ) +
   theme_ng()
 
@@ -660,46 +667,46 @@ ggplot(variation, aes(x = jsd_range, y = i_total_range, label = annotation)) +
 variation_loc <- adj_df %>%
     group_by(annotation, location) %>%
     summarise(
-        jsd_median = median(median_jsd, na.rm = TRUE),
-        i_total_median = median(i_total, na.rm = TRUE),
-        jsd_sd = sd(median_jsd, na.rm = TRUE),
-        i_total_sd = sd(i_total, na.rm = TRUE),
-        jsd_range = max(median_jsd, na.rm = TRUE) -
-            min(median_jsd, na.rm = TRUE),
-        i_total_range = max(i_total, na.rm = TRUE) -
-            min(i_total, na.rm = TRUE)
+        jsd_norm_median = median(median_jsd_norm, na.rm = TRUE),
+        i_norm_median = median(i_norm, na.rm = TRUE),
+        jsd_norm_sd = sd(median_jsd_norm, na.rm = TRUE),
+        i_norm_sd = sd(i_norm, na.rm = TRUE),
+        jsd_norm_range = max(median_jsd_norm, na.rm = TRUE) -
+            min(median_jsd_norm, na.rm = TRUE),
+        i_norm_range = max(i_norm, na.rm = TRUE) -
+            min(i_norm, na.rm = TRUE)
     )
 
 ggplot(variation_loc,
-       aes(x = jsd_median, y = i_total_median,
+       aes(x = jsd_norm_median, y = i_norm_median,
            color = location)) +
     geom_point() +
     facet_wrap(~annotation) +
     theme_ng() +
     labs(
-         x = "median jsd across biopsy sites",
-         y = expression("median " * i[total] * " across biopsy sites"))
+         x = expression("median " * jsd[norm] * " across biopsy sites"),
+         y = expression("median " * i[norm] * " across biopsy sites"))
 
 ggplot(variation_loc,
-       aes(x = jsd_sd, y = i_total_sd,
+       aes(x = jsd_norm_sd, y = i_norm_sd,
            color = location)) +
     geom_point() +
     facet_wrap(~annotation) +
     theme_ng() +
     labs(
-         x = "sd jsd across biopsy sites",
-         y = expression("sd " * i[total] * " across biopsy sites"))
+         x = expression("sd " * jsd[norm] * " across biopsy sites"),
+         y = expression("sd " * i[norm] * " across biopsy sites"))
 
 
 ggplot(variation_loc,
-       aes(x = jsd_range, y = i_total_range,
+       aes(x = jsd_norm_range, y = i_norm_range,
            color = location)) +
     geom_point() +
     facet_wrap(~annotation) +
     theme_ng() +
     labs(
-         x = "jsd range across biopsy sites",
-         y = expression(i[total] * " range across biopsy sites"))
+         x = expression(jsd[norm] * " range across biopsy sites"),
+         y = expression(i[norm] * " range across biopsy sites"))
 
 
 ```
@@ -707,15 +714,17 @@ ggplot(variation_loc,
 
 # Driver categorization
 
-For each annotation, we compute the SD of group-level median jsd (across-cell
-heterogeneity) and median i_total (within-cell heterogeneity) across biopsy
+For each annotation, we compute the SD of group-level median jsd_norm (across-cell
+heterogeneity) and median i_norm (within-cell heterogeneity) across biopsy
 locations. If one SD is at least 1.5x the other, that entropy component
 dominates. Annotations where both SDs fall below the 30th percentile are
 labelled "neither".
 
 ```{r drivers, fig.width = 5, fig.height = 5}
+## categorize_drivers() expects columns median_i_norm and median_jsd_norm; the
+## values supplied here are the adjusted scores i_norm and jsd_norm.
 crc_grp_for_driver <- adj_df %>%
-  rename(median_i_total = i_total)
+  rename(median_i_norm = i_norm)
 
 driver_df <- categorize_drivers(crc_grp_for_driver, "location")
 
@@ -724,10 +733,10 @@ print(table(driver_df$driver))
 
 saveRDS(driver_df, file = "crc_driver_sd_range.rds")
 
-if (nrow(driver_df) > 0 && any(is.finite(driver_df$jsd_sd)) && any(is.finite(driver_df$i_total_sd))) {
+if (nrow(driver_df) > 0 && any(is.finite(driver_df$jsd_norm_sd)) && any(is.finite(driver_df$i_norm_sd))) {
   plot_driver_scatter(driver_df,
-                      x_label = "SD of jsd across biopsy locations",
-                      y_label = expression("SD of " * i[total] * " across biopsy locations"))
+                      x_label = expression("SD of " * jsd[norm] * " across biopsy locations"),
+                      y_label = expression("SD of " * i[norm] * " across biopsy locations"))
 } else {
   message("drivers: no finite SDs, skipping driver scatter")
 }

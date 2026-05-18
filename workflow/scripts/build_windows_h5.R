@@ -12,6 +12,7 @@
 ##
 ## Output HDF5 datasets:
 ##   i_total      double matrix, windows x cells
+##   i_norm       double matrix, windows x cells (amet methylation-normalized)
 ##   meth         double matrix, windows x cells (amet mean_meth)
 ##   feature_id   character vector, length windows
 ##   cell_id      character vector, length cells (manifest order)
@@ -55,7 +56,7 @@ on.exit(close(con), add = TRUE)
 
 header <- readLines(con, n = 1L)
 cols <- strsplit(header, "\t", fixed = TRUE)[[1]]
-need <- c("cell_id", "feature_id", "i_total", "mean_meth")
+need <- c("cell_id", "feature_id", "i_total", "i_norm", "mean_meth")
 pos <- match(need, cols)
 if (anyNA(pos))
   stop("cell_feature missing required columns: ",
@@ -73,6 +74,9 @@ flush_cell <- function(dc) {
     h5createDataset(opt$output, "i_total", dims = c(n_windows, n_cells),
                     storage.mode = "double", chunk = c(n_windows, 1L),
                     level = 4L, fillValue = NaN)
+    h5createDataset(opt$output, "i_norm", dims = c(n_windows, n_cells),
+                    storage.mode = "double", chunk = c(n_windows, 1L),
+                    level = 4L, fillValue = NaN)
     h5createDataset(opt$output, "meth", dims = c(n_windows, n_cells),
                     storage.mode = "double", chunk = c(n_windows, 1L),
                     level = 4L, fillValue = NaN)
@@ -88,6 +92,8 @@ flush_cell <- function(dc) {
     return(invisible())
   }
   h5write(matrix(as.double(dc$i_total), ncol = 1L), opt$output, "i_total",
+          index = list(seq_len(n_windows), j))
+  h5write(matrix(as.double(dc$i_norm), ncol = 1L), opt$output, "i_norm",
           index = list(seq_len(n_windows), j))
   h5write(matrix(as.double(dc$mean_meth), ncol = 1L), opt$output, "meth",
           index = list(seq_len(n_windows), j))

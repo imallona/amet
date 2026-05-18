@@ -617,6 +617,78 @@ fn feature_tsv_multi_feature_multi_group() {
 }
 
 #[test]
+fn i_norm_is_na_outside_allowed_methylation_range() {
+    // A fully methylated cell has mean_meth = 1.0, outside the [0.1, 0.9)
+    // allowed methylation range, so i_norm must be NA even though i_total is a
+    // number.
+    let dir = tempdir().unwrap();
+    let cpgs = write_file(
+        dir.path(),
+        "cpgs.tsv",
+        "chr1\t9\nchr1\t19\nchr1\t29\nchr1\t39\nchr1\t49\nchr1\t59\n",
+    );
+    let bed = write_file(dir.path(), "feat.bed", "chr1\t0\t100\tregion1\n");
+    let cell = write_file(
+        dir.path(),
+        "cell.allc.tsv",
+        "chr1\t10\t+\tCGN\t1\t1\t1\n\
+         chr1\t20\t+\tCGN\t1\t1\t1\n\
+         chr1\t30\t+\tCGN\t1\t1\t1\n\
+         chr1\t40\t+\tCGN\t1\t1\t1\n\
+         chr1\t50\t+\tCGN\t1\t1\t1\n\
+         chr1\t60\t+\tCGN\t1\t1\t1\n",
+    );
+    let manifest = write_file(
+        dir.path(),
+        "cells.tsv",
+        &format!("cell_id\tgroup\tpath\nM\tg1\t{}\n", cell.display()),
+    );
+    let prefix = dir.path().join("run");
+    let status = Command::new(binary_path())
+        .args([
+            "--cpg-reference",
+            cpgs.to_str().unwrap(),
+            "--features",
+            bed.to_str().unwrap(),
+            "--cells",
+            manifest.to_str().unwrap(),
+            "--output-prefix",
+            prefix.to_str().unwrap(),
+            "--min-cpgs-per-feature",
+            "3",
+        ])
+        .status()
+        .expect("running amet binary");
+    assert!(status.success(), "amet exited with non-zero status");
+
+    let cf = read_gz(&dir.path().join("run.cell_feature.tsv.gz"));
+    let lines: Vec<&str> = cf.lines().collect();
+    let header: Vec<&str> = lines[0].split('\t').collect();
+    let row: Vec<&str> = lines[1].split('\t').collect();
+    let col = |name: &str| header.iter().position(|h| *h == name).unwrap();
+
+    let mean_meth: f64 = row[col("mean_meth")].parse().unwrap();
+    assert!(mean_meth > 0.9, "fully methylated cell, got {}", mean_meth);
+    assert_ne!(row[col("i_total")], "NA", "i_total should be a number");
+    assert_eq!(
+        row[col("i_norm")],
+        "NA",
+        "i_norm must be NA outside the allowed range"
+    );
+
+    let feat = read_gz(&dir.path().join("run.feature.tsv.gz"));
+    let flines: Vec<&str> = feat.lines().collect();
+    let fheader: Vec<&str> = flines[0].split('\t').collect();
+    let frow: Vec<&str> = flines[1].split('\t').collect();
+    let fcol = |name: &str| fheader.iter().position(|h| *h == name).unwrap();
+    assert_eq!(
+        frow[fcol("jsd_norm")],
+        "NA",
+        "jsd_norm must be NA outside the allowed range"
+    );
+}
+
+#[test]
 fn cli_rejects_neither_genome_nor_cpg_reference() {
     let dir = tempdir().unwrap();
     let bed = write_file(dir.path(), "f.bed", "chr1\t0\t10\tx\n");

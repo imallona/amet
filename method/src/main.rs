@@ -6,6 +6,7 @@ use amet::kmer::{PairCounts, build_window, marginal_counts, pair_counts_all_lags
 use amet::manifest::{CellRow, read_manifest};
 use amet::parsers::{CellFormat, read_cell};
 use amet::reference::read_cpg_reference;
+use amet::scores::normalize::{i_norm, jsd_norm};
 use amet::scores::{i_total::i_total, jsd::JsdAccumulator};
 use anyhow::{Context, Result, anyhow};
 use rayon::prelude::*;
@@ -259,6 +260,11 @@ fn main() -> Result<()> {
             write_opt(w, e.itotal.var())?;
             write!(w, "\t")?;
             write_opt(w, jsd)?;
+            write!(w, "\t")?;
+            // jsd_norm: jsd normalized by 2 * H(mean_meth_mean), NA outside the
+            // allowed methylation range.
+            let jsd_norm_value = jsd.and_then(|j| e.meth.mean().and_then(|m| jsd_norm(j, m)));
+            write_opt(w, jsd_norm_value)?;
             writeln!(w)?;
         }
 
@@ -333,11 +339,19 @@ fn write_cell_feature_row(
     write!(w, "\t{}\t{}", row.n_zeros, row.n_ones)?;
     if row.n_covered >= min_n {
         write!(w, "\t{:.6}", row.i_total_value)?;
+        // i_norm: i_total normalized by k_max * H(mean_meth), NA outside the
+        // allowed methylation range.
+        let i_norm_value = row
+            .mean_meth
+            .and_then(|m| i_norm(row.i_total_value, i_max_lag as f64, m));
+        write!(w, "\t")?;
+        write_opt(w, i_norm_value)?;
         for v in &row.i_per_lag {
             write!(w, "\t{:.6}", v)?;
         }
     } else {
-        write!(w, "\tNA")?;
+        // i_total, i_norm, then one NA per lag.
+        write!(w, "\tNA\tNA")?;
         for _ in 0..i_max_lag {
             write!(w, "\tNA")?;
         }
@@ -407,7 +421,7 @@ fn write_headers(
 ) -> std::io::Result<()> {
     write!(
         cf_writer,
-        "cell_id\tgroup\tfeature_id\tn_covered\tmean_meth\tn_zeros\tn_ones\ti_total"
+        "cell_id\tgroup\tfeature_id\tn_covered\tmean_meth\tn_zeros\tn_ones\ti_total\ti_norm"
     )?;
     for k in 1..=i_max_lag {
         write!(cf_writer, "\ti_{}", k)?;
@@ -415,7 +429,7 @@ fn write_headers(
     writeln!(cf_writer)?;
     writeln!(
         feat_writer,
-        "feature_id\tgroup\tn_cells\tmean_coverage\tmean_meth_mean\tmean_meth_var\ti_total_mean\ti_total_var\tjsd"
+        "feature_id\tgroup\tn_cells\tmean_coverage\tmean_meth_mean\tmean_meth_var\ti_total_mean\ti_total_var\tjsd\tjsd_norm"
     )?;
     writeln!(
         pair_writer,

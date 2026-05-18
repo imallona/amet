@@ -1,7 +1,8 @@
 ## acVI recovery: per-group JSD against the index, per-cell within-cell score
 ## as the orthogonality check. Emits an unadjusted (JSD / I_total) and an
 ## adjusted (JSD_norm / I_norm) variant of the 4-panel figure, plus a dedicated
-## unadjusted-vs-adjusted scatter.
+## unadjusted-vs-adjusted scatter. i_norm and jsd_norm come directly from amet
+## (NA outside methylation range [0.1, 0.9)).
 ##
 ## Panels (per variant):
 ##   A   across-cell score vs acVI       (per group, colour=mean_meth_mean)
@@ -53,18 +54,12 @@ cf <- read.table(gzfile(opt$cell_feature), header = TRUE, sep = "\t",
 cf$acvi <- as.integer(sub("acvi([0-9]+)_.*", "\\1", cf$cell_id))
 cf$target_p <- as.numeric(sub(".*_p([0-9.]+)_.*", "\\1", cf$cell_id))
 cf <- cf[!is.na(cf$i_total) & !is.na(cf$acvi), ]
-i_cols <- grep("^i_[0-9]+$", names(cf), value = TRUE)
-k_max <- length(i_cols)
-cf$h_marg <- shannon_binary(cf$mean_meth)
-cf$i_norm <- cf$i_total / (k_max * cf$h_marg)
 
 ft <- read.table(gzfile(opt$feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
 ft$acvi <- as.integer(sub("acvi([0-9]+)_.*", "\\1", ft$group))
 ft$target_p <- as.numeric(sub(".*_p([0-9.]+)$", "\\1", ft$group))
 ft <- ft[!is.na(ft$acvi), ]
-ft$jsd_norm <- ft$jsd / (2 * shannon_binary(ft$mean_meth_mean))
-ft$jsd_norm[!is.finite(ft$jsd_norm)] <- NA
 
 eval_score <- function(score_name, true_int, score, scope_label) {
     cbind(scope = scope_label, score = score_name, recovery(true_int, score))

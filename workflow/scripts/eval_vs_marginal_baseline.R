@@ -1,6 +1,7 @@
 ## Headline contrast: the within-cell score vs the marginal-only Shannon
 ## baseline H(p_obs). Emits an unadjusted (i_total) and an adjusted (i_norm)
 ## variant for the report tabset; each overlays the chosen score against H(p).
+## i_norm comes directly from amet (NA outside methylation range [0.1, 0.9)).
 
 suppressPackageStartupMessages({
     library(optparse); library(ggplot2); library(dplyr)
@@ -23,8 +24,6 @@ opt <- parse_args(OptionParser(option_list = list(
 df <- read.table(gzfile(opt$cell_feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
 df$shannon_marginal <- shannon_h(df$mean_meth)
-i_cols <- grep("^i_[0-9]+$", names(df), value = TRUE); k_max <- length(i_cols)
-df$i_norm <- df$i_total / (k_max * shannon_h(df$mean_meth))
 df <- df %>% filter(is.finite(i_total), is.finite(i_norm))
 df$structure <- ifelse(grepl("^iid_", df$cell_id), "iid", "structured")
 

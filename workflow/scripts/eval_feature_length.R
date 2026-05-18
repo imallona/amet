@@ -1,5 +1,6 @@
 ## Within-cell score mean and spread vs feature length. Emits an unadjusted
-## (i_total) and an adjusted (i_norm) variant for the report tabset.
+## (i_total) and an adjusted (i_norm) variant for the report tabset. i_norm
+## comes directly from amet (NA outside methylation range [0.1, 0.9)).
 
 suppressPackageStartupMessages({
     library(optparse); library(ggplot2); library(dplyr)
@@ -21,8 +22,6 @@ df <- read.table(gzfile(opt$cell_feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
 df$length <- as.integer(sub("len", "", df$feature_id))
 df$target_p <- as.numeric(sub("p([0-9.]+)_seed.*", "\\1", df$cell_id))
-i_cols <- grep("^i_[0-9]+$", names(df), value = TRUE); k_max <- length(i_cols)
-df$i_norm <- df$i_total / (k_max * shannon_binary(df$mean_meth))
 
 agg <- df %>%
     filter(is.finite(i_total), is.finite(i_norm)) %>%

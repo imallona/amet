@@ -24,27 +24,6 @@ amet_make_bpparam <- function(threads) {
   else BiocParallel::MulticoreParam(workers = threads)
 }
 
-## Shannon entropy of a binary distribution in bits. Vectorized; returns NA
-## at p in {0, 1, NA}.
-shannon_binary <- function(p) {
-  out <- numeric(length(p))
-  safe <- !is.na(p) & p > 0 & p < 1
-  out[safe] <- -p[safe] * log2(p[safe]) - (1 - p[safe]) * log2(1 - p[safe])
-  out[!safe] <- NA_real_
-  out
-}
-
-## Canonical i_norm: i_total normalised by its marginal-entropy ceiling.
-## i_total / (k_max * H(p_hat)). Matches the formula used in the eval scripts
-## and simulations_report.Rmd; k_max is amet's --i-max-lag.
-compute_i_norm <- function(i_total, mean_meth, k_max) {
-  k_max <- amet_parse_threads(k_max, 1L)
-  denom <- k_max * shannon_binary(mean_meth)
-  out <- i_total / denom
-  out[!is.finite(out)] <- NA_real_
-  out
-}
-
 ## Load a windows_annotation.tsv.gz produced by the snakemake helper rules and
 ## attach annotation columns to a data.table keyed by feature_id. The TSV has
 ## chrom/start/end/feature_id followed by one numeric coverage-fraction column

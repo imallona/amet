@@ -61,13 +61,13 @@ embeds <- readRDS("crc_embeddings_debug.rds")
 
 Panels A-H assembled on one page:
 A) schematic of feature spaces and biological groupings;
-B) per-window UMAPs on i_total and i_total_resid, coloured by location and patient;
+B) per-window UMAPs on i_norm and i_total_resid, coloured by location and patient;
 C) per-variable median variance explained;
-D) median i_total per biopsy location and annotation (heatmap);
+D) median I_norm per biopsy location and annotation (heatmap);
 E) per-cell entropy summaries by biopsy location;
 F) differential entropy window counts per contrast vs NC;
 G) genomic-annotation overlap in differential-entropy windows (dotplot);
-H) annotation driver categorization (jsd vs i_total SD).
+H) annotation driver categorization (JSD_norm vs I_norm SD).
 
 ```{r single-page-setup}
 suppressPackageStartupMessages({
@@ -136,7 +136,7 @@ pA <- ggplot() +
            label = "unit = cells from one (patient, biopsy)",
            hjust = 0, size = 2.4) +
   annotate("text", x = 0.3, y = 3.9,
-           label = "-> 1 i_total per region, 1 jsd per unit",
+           label = "-> 1 I_norm per region, 1 JSD_norm per unit",
            hjust = 0, size = 2.4) +
   annotate("text", x = 0, y = 2.9,
            label = sprintf("windows (%s genomic tiles)",
@@ -147,7 +147,7 @@ pA <- ggplot() +
             fill = "grey40", color = NA) +
   annotate("text", x = 0, y = 1.3,
            label = sprintf("features (%d annotations)",
-                           length(unique(ent$i_total_long$annotation))),
+                           length(unique(ent$i_norm_long$annotation))),
            hjust = 0, size = 2.4) +
   geom_rect(data = feat_blocks,
             aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
@@ -176,10 +176,10 @@ mk_umap_df <- function(em, metric) {
 }
 
 umap_df_B <- bind_rows(
-  mk_umap_df(embeds$win_embeds$i_total, "i_total"),
+  mk_umap_df(embeds$win_embeds$i_norm, "i_norm"),
   mk_umap_df(embeds$win_embeds$i_total_resid,    "i_total_resid")
 )
-umap_df_B$metric <- factor(umap_df_B$metric, levels = c("i_total", "i_total_resid"))
+umap_df_B$metric <- factor(umap_df_B$metric, levels = c("i_norm", "i_total_resid"))
 
 p_loc <- ggplot(umap_df_B, aes(UMAP1, UMAP2, color = location)) +
   geom_point_rast(size = 0.2, alpha = 0.5, raster.dpi = 300) +
@@ -230,17 +230,17 @@ pC <- ggplot(ve_win_long, aes(x = assay, y = median_ve, fill = variable)) +
 ```
 
 ```{r fc-panel-d}
-sample_df <- ent$i_total_long %>%
+sample_df <- ent$i_norm_long %>%
   filter(!is.na(patient), !is.na(location), !is.na(annotation)) %>%
   mutate(sample = paste0(patient, "_", location)) %>%
   group_by(annotation, sample, patient, location) %>%
-  summarise(mean_i_total = mean(i_total, na.rm = TRUE), .groups = "drop")
+  summarise(mean_i_norm = mean(i_norm, na.rm = TRUE), .groups = "drop")
 
-write.csv(sample_df, "crc_fig_mean_i_total_by_sample.csv", row.names = FALSE)
+write.csv(sample_df, "crc_fig_mean_i_norm_by_sample.csv", row.names = FALSE)
 
 mat_sample <- sample_df %>%
-  select(annotation, sample, mean_i_total) %>%
-  pivot_wider(names_from = sample, values_from = mean_i_total) %>%
+  select(annotation, sample, mean_i_norm) %>%
+  pivot_wider(names_from = sample, values_from = mean_i_norm) %>%
   as.data.frame()
 rownames(mat_sample) <- mat_sample$annotation
 mat_sample$annotation <- NULL
@@ -294,7 +294,7 @@ if (panel_d_ok) {
 
   ht_sample <- Heatmap(
     mat_sample,
-    name = "mean i_total",
+    name = "mean I_norm",
     col = col_fun_d,
     top_annotation = ha_top,
     row_split = row_cat,
@@ -473,13 +473,13 @@ if (nrow(prop_df) > 0) {
 write.csv(driver_df, "crc_driver_sd_range.csv", row.names = FALSE)
 
 driver_ok <- nrow(driver_df) > 0 &&
-  any(is.finite(driver_df$jsd_sd)) &&
-  any(is.finite(driver_df$i_total_sd))
+  any(is.finite(driver_df$jsd_norm_sd)) &&
+  any(is.finite(driver_df$i_norm_sd))
 
 if (driver_ok) {
   pH <- plot_driver_scatter(driver_df,
-                            x_label = "SD of jsd across biopsy locations",
-                            y_label = expression("SD of " * i[total] * " across biopsy locations")) +
+                            x_label = "SD of JSD_norm across biopsy locations",
+                            y_label = expression("SD of " * I[norm] * " across biopsy locations")) +
     guides(color = guide_legend(nrow = 2, byrow = TRUE,
                                 title.position = "top")) +
     theme_ng(base_size = 9) +
@@ -592,7 +592,7 @@ pA_v2 <- ggplot() +
            linewidth = 0.3) +
   annotate("text",
            x = n_schema_cols + 1.7, y = (n_schema_regions + 1) / 2,
-           label = "i_total", hjust = 0, size = 2.0) +
+           label = "I_norm", hjust = 0, size = 2.0) +
   annotate("segment",
            x = (n_schema_cols + 1) / 2, xend = (n_schema_cols + 1) / 2,
            y = ellipsis_y - 0.4, yend = ellipsis_y - 1.05,
@@ -600,7 +600,7 @@ pA_v2 <- ggplot() +
            linewidth = 0.3) +
   annotate("text",
            x = (n_schema_cols + 1) / 2, y = ellipsis_y - 1.35,
-           label = "jsd", size = 2.0) +
+           label = "JSD_norm", size = 2.0) +
   coord_fixed(xlim = c(-3.4, n_schema_cols + 3.0),
               ylim = c(ellipsis_y - 1.7, bar_pat + 1.4),
               clip = "off") +
@@ -660,7 +660,7 @@ pC_v2 <- ggplot(ve_win_long, aes(x = assay, y = median_ve, fill = variable)) +
 if (panel_d_ok) {
   ht_sample_v2 <- Heatmap(
     mat_sample,
-    name = "mean i_total",
+    name = "mean I_norm",
     col = col_fun_d,
     top_annotation = HeatmapAnnotation(
       patient = col_meta_d$patient,
@@ -751,8 +751,8 @@ pG_v2 <- pG
 ```{r fc-panel-h-v2}
 if (driver_ok) {
   pH_v2 <- plot_driver_scatter(driver_df,
-                               x_label = "SD jsd (locations)",
-                               y_label = expression("SD " * i[total] * " (locations)")) +
+                               x_label = "SD JSD_norm (locations)",
+                               y_label = expression("SD " * I[norm] * " (locations)")) +
     guides(color = guide_legend(nrow = 1, title.position = "left"),
            shape = guide_legend(nrow = 1, title.position = "left")) +
     theme_ng(base_size = 7) +

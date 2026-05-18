@@ -46,13 +46,12 @@ gt <- read.table(opt$ground_truth, header = TRUE, sep = "\t", stringsAsFactors =
 names(gt)[names(gt) == "gamma"] <- "gamma_truth"
 names(gt)[names(gt) == "mu"] <- "mu_truth"
 
-i_cols <- grep("^i_[0-9]+$", names(cf), value = TRUE); k_max <- length(i_cols)
-cf$i_norm <- cf$i_total / (k_max * shannon_binary(cf$mean_meth))
+## i_norm and jsd_norm come directly from amet (NA outside methylation
+## range [0.1, 0.9)).
 per_feature_amet <- cf %>%
     group_by(feature_id) %>%
     summarise(i_total = mean(i_total, na.rm = TRUE),
               i_norm = mean(i_norm, na.rm = TRUE), .groups = "drop")
-ft$jsd_norm <- ft$jsd / (2 * shannon_binary(ft$mean_meth_mean))
 
 scmet <- read.table(opt$scmet, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
 names(scmet)[names(scmet) == "group"] <- "feature_id"

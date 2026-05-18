@@ -135,11 +135,12 @@ if (ncol(annot) > 0 && nrow(annot) > 0) {
 ##   max_cells_per_combo (config/datasets.yaml: prototype.cells_per_group
 ##   in proto, full.max_cells_per_combo otherwise).
 
-```{r read_jsd_long}
-## amet exports per-feature jsd (feature.tsv.gz) and per-cell-per-feature
-## i_total (cell_feature.tsv.gz). Build a long `jsd_long` data.frame plus a
-## per-(patient, location) `i_total_list` of sparse matrices keyed by
-## region = "<chr>:<start>-<end>".
+```{r read_jsd_norm_long}
+## amet exports per-feature jsd_norm (feature.tsv.gz) and per-cell-per-feature
+## i_norm (cell_feature.tsv.gz), both methylation-normalized by amet (NA
+## outside methylation range [0.1, 0.9)). Build a long `jsd_norm_long`
+## data.frame plus a per-(patient, location) `i_norm_list` of sparse matrices
+## keyed by region = "<chr>:<start>-<end>".
 
 get_patient <- function(fn) sub("^([^_]+)_[^_]+\\..*$", "\\1", fn)
 get_location <- function(fn) sub("^[^_]+_([^_.]+)\\..*$", "\\1", fn)
@@ -169,13 +170,15 @@ process_reports <- function(cf_fp) {
   cf <- fread(cf_fp)
   cf[, region := fid2region[feature_id]]
   cf <- cf[!is.na(region)]
+  ## i_norm is amet's methylation-normalized within-cell score, already a
+  ## column of cell_feature.tsv.gz.
 
   if (file.exists(fe_fp)) {
     fe <- fread(fe_fp)
     fe[, region := fid2region[feature_id]]
     fe <- fe[!is.na(region)]
     dtm <- data.frame(
-      jsd = fe$jsd,
+      jsd_norm = fe$jsd_norm,
       avg_meth = fe$mean_meth_mean,
       patient = patient,
       location = location,
@@ -190,9 +193,15 @@ process_reports <- function(cf_fp) {
   cols <- sort(unique(cf$cell_id))
   cf[, ri := match(region, rows)]
   cf[, ci := match(cell_id, cols)]
-  se <- sparseMatrix(i = cf$ri, j = cf$ci, x = cf$i_total,
+  se <- sparseMatrix(i = cf$ri, j = cf$ci, x = cf$i_norm,
                      dims = c(length(rows), length(cols)),
                      dimnames = list(rows, cols))
+
+  ## raw i_total kept only to feed the residualisation chain downstream
+  ## (crc_windows_sce.Rmd fits i_total_resid); plotting/embedding uses i_norm.
+  se_raw <- sparseMatrix(i = cf$ri, j = cf$ci, x = cf$i_total,
+                         dims = c(length(rows), length(cols)),
+                         dimnames = list(rows, cols))
 
   ms <- sparseMatrix(i = cf$ri, j = cf$ci, x = cf$mean_meth,
                      dims = c(length(rows), length(cols)),
@@ -200,11 +209,12 @@ process_reports <- function(cf_fp) {
 
   list(
     jsd = dtm,
-    i_total = list(
+    i_norm = list(
       file = cf_fp,
       patient = patient,
       location = location,
-      i_total = se,
+      i_norm = se,
+      i_total = se_raw,
       meth = ms
     )
   )
@@ -214,14 +224,14 @@ process_reports <- function(cf_fp) {
 ```{r}
 all_reports <- bplapply(cf_files, process_reports, BPPARAM = param)
 
-jsd_long <- do.call(rbind, lapply(all_reports, \(x) x$jsd))
-jsd_long$patient <- as.factor(jsd_long$patient)
-jsd_long$location <- factor(jsd_long$location,
+jsd_norm_long <- do.call(rbind, lapply(all_reports, \(x) x$jsd))
+jsd_norm_long$patient <- as.factor(jsd_norm_long$patient)
+jsd_norm_long$location <- factor(jsd_norm_long$location,
                             levels = c("NC","PT","LN","ML","MP","MO"))
-rownames(jsd_long) <- paste(jsd_long$patient, jsd_long$location,
-                            seq_len(nrow(jsd_long)), sep = "_")
+rownames(jsd_norm_long) <- paste(jsd_norm_long$patient, jsd_norm_long$location,
+                            seq_len(nrow(jsd_norm_long)), sep = "_")
 
-i_total_list <- lapply(all_reports, \(x) x$i_total)
+i_norm_list <- lapply(all_reports, \(x) x$i_norm)
 ```
 
 
@@ -229,15 +239,15 @@ i_total_list <- lapply(all_reports, \(x) x$i_total)
 
 ```{r}
 flatten_entry <- function(entry, filter) {
-  mat <- as.matrix(entry$i_total)
+  mat <- as.matrix(entry$i_norm)
   df <- as.data.frame(t(mat))
-  df$cell <- colnames(entry$i_total)
+  df$cell <- colnames(entry$i_norm)
   df$patient <- entry$patient
   df$location <- entry$location
   df
 }
 
-df_all <- map_dfr(i_total_list, flatten_entry)
+df_all <- map_dfr(i_norm_list, flatten_entry)
 
 features <- df_all %>% select(starts_with("chr"))
 
@@ -265,7 +275,7 @@ plot_df <- cbind(as.data.frame(umap_coords),
                  location = df_all_filtered$location)
 ```
 
-## UMAP by location (i_total)
+## UMAP by location (i_norm)
 
 ```{r, fig.width = 5, fig.height = 5}
 ggplot(plot_df, aes(x = V1, y = V2, color = location)) +
@@ -274,7 +284,7 @@ ggplot(plot_df, aes(x = V1, y = V2, color = location)) +
 ```
 
 
-## UMAP by patient (i_total)
+## UMAP by patient (i_norm)
 
 ```{r, fig.width = 5, fig.height = 5}
 ggplot(plot_df, aes(x = V1, y = V2, color = patient)) +
@@ -286,35 +296,35 @@ And this is with all features; what would it happen if focusing in changing wind
 
 ## Violins {.tabset .tabset-pills}
 
-### Mean i_total
+### Mean i_norm
 
 ```{r}
 cell_summary <- features %>%
   as.data.frame() %>%
-  mutate(mean_i_total = rowMeans(., na.rm = TRUE),
-         var_i_total = apply(., 1, var, na.rm = TRUE)) %>%
-  select(mean_i_total, var_i_total) %>%
+  mutate(mean_i_norm = rowMeans(., na.rm = TRUE),
+         var_i_norm = apply(., 1, var, na.rm = TRUE)) %>%
+  select(mean_i_norm, var_i_norm) %>%
   bind_cols(df_all_filtered %>% select(cell, patient, location))
 
-ggplot(cell_summary, aes(x = location, y = mean_i_total, fill = location)) +
+ggplot(cell_summary, aes(x = location, y = mean_i_norm, fill = location)) +
   geom_violin(trim = FALSE, scale = "width") +
   geom_boxplot(width = 0.1, outlier.size = 0.5, alpha = 0.5) +
   facet_wrap(~patient) +
   theme_ng() +
-  labs(title = "Per-cell mean i_total by patient and location",
-       x = "Location", y = expression("Mean " * i[total]))
+  labs(title = "Per-cell mean i_norm by patient and location",
+       x = "Location", y = expression("Mean " * i[norm]))
 ```
 
-### Var i_total
+### Var i_norm
 
 ```{r}
-ggplot(cell_summary, aes(x = location, y = var_i_total, fill = location)) +
+ggplot(cell_summary, aes(x = location, y = var_i_norm, fill = location)) +
   geom_violin(trim = FALSE, scale = "width") +
   geom_boxplot(width = 0.1, outlier.size = 0.5, alpha = 0.5) +
   facet_wrap(~patient) +
   theme_ng() +
-  labs(title = "Per-cell i_total variance by patient and location",
-       x = "Location", y = expression("Variance of " * i[total]))
+  labs(title = "Per-cell i_norm variance by patient and location",
+       x = "Location", y = expression("Variance of " * i[norm]))
 
 ```
 
@@ -324,15 +334,18 @@ Export a SCE with NA filtering.
 
 ```{r}
 
-assay_list <- list(i_total = t(as.matrix(features)))
+## i_norm is the methylation-adjusted score embedded downstream; the raw
+## i_total assay is kept solely as the residualisation input for the
+## i_total_resid chain in crc_windows_sce.Rmd.
+assay_list <- list(i_norm = t(as.matrix(features)))
 
 # Add summary stats
 df_all_filtered <- df_all_filtered |>
    mutate(
-       mean_i_total = rowMeans(features, na.rm = TRUE),
-       var_i_total = apply(features, 1, var, na.rm = TRUE))
+       mean_i_norm = rowMeans(features, na.rm = TRUE),
+       var_i_norm = apply(features, 1, var, na.rm = TRUE))
 
-col_data <- data.frame(df_all_filtered[,c('cell', 'patient', 'location', 'mean_i_total', 'var_i_total')])
+col_data <- data.frame(df_all_filtered[,c('cell', 'patient', 'location', 'mean_i_norm', 'var_i_norm')])
 ## rowData carries per-window annotation overlap fractions when available;
 ## otherwise just the region id so the SCE constructor accepts it.
 row_data <- data.frame(region = colnames(features),
@@ -351,20 +364,37 @@ windows_sce <- SingleCellExperiment(
 
 # add assay with DNA meth as well; amet's cell_feature.tsv.gz already carries
 # mean_meth per (cell, window) so we transpose the per-combo matrices, glue
-# them along the cell axis, and align rows/cols with the existing i_total assay.
-meth_mats <- lapply(i_total_list, function(x) x$meth)
+# them along the cell axis, and align rows/cols with the existing i_norm assay.
+meth_mats <- lapply(i_norm_list, function(x) x$meth)
 meth_mat <- do.call(cbind, meth_mats)
 rm(meth_mats)
 
-meth_mat <- meth_mat[rownames(windows_sce), colnames(assay(windows_sce, "i_total"))]
+meth_mat <- meth_mat[rownames(windows_sce), colnames(assay(windows_sce, "i_norm"))]
 
 stopifnot(
-  identical(rownames(assay(windows_sce, "i_total")), rownames(meth_mat)),
-  identical(colnames(assay(windows_sce, "i_total")), colnames(meth_mat)))
+  identical(rownames(assay(windows_sce, "i_norm")), rownames(meth_mat)),
+  identical(colnames(assay(windows_sce, "i_norm")), colnames(meth_mat)))
 
 assay(windows_sce, "meth") <- meth_mat
 
 rm(meth_mat)
+
+## raw i_total assay, aligned to the same windows and cells, kept as the
+## residualisation input for crc_windows_sce.Rmd (i_total_resid).
+i_total_mats <- lapply(i_norm_list, function(x) x$i_total)
+i_total_raw_mat <- do.call(cbind, i_total_mats)
+rm(i_total_mats)
+
+i_total_raw_mat <- i_total_raw_mat[rownames(windows_sce),
+                                   colnames(assay(windows_sce, "i_norm"))]
+
+stopifnot(
+  identical(rownames(assay(windows_sce, "i_norm")), rownames(i_total_raw_mat)),
+  identical(colnames(assay(windows_sce, "i_norm")), colnames(i_total_raw_mat)))
+
+assay(windows_sce, "i_total") <- i_total_raw_mat
+
+rm(i_total_raw_mat)
 ```
 
 ```{r save_sce_windows, cache = FALSE, error = FALSE}
@@ -382,12 +412,12 @@ message("save_sce_windows: wrote ", sce_path, " (",
 Back to the SCE-free plotting/reports
 
 ```{r}
-i_total_list <- bplapply(i_total_list, \(x) {
+i_norm_list <- bplapply(i_norm_list, \(x) {
   x$median <- apply(
-    x$i_total, 1, function(x) median(x, na.rm = TRUE)
+    x$i_norm, 1, function(x) median(x, na.rm = TRUE)
   )
   x$range <- suppressWarnings(
-    apply(x$i_total, 1, function(x) max(x, na.rm = TRUE) - min(x, na.rm = TRUE))
+    apply(x$i_norm, 1, function(x) max(x, na.rm = TRUE) - min(x, na.rm = TRUE))
   )
   x
 }, BPPARAM = param)
@@ -396,7 +426,7 @@ i_total_list <- bplapply(i_total_list, \(x) {
 
 ```{r jsd_panel_helpers}
 ## Cap each per-panel scatter at PANEL_MAX rows to keep SVG output bounded.
-## jsd_long is per-(window, patient, location) and easily has millions of rows
+## jsd_norm_long is per-(window, patient, location) and easily has millions of rows
 ## genome-wide; the visual purpose is the point cloud, so a random subset is
 ## faithful.
 PANEL_MAX <- 50000L
@@ -406,42 +436,42 @@ panel_subsample <- function(df) {
 }
 ```
 
-## By location - jsd
+## By location - jsd_norm
 
 ```{r, fig.width = 10, fig.height = 10}
 par(mfrow = c(3, 2), pty = "s")
-for (loc in levels(jsd_long$location)) {
-  tmp <- panel_subsample(jsd_long[jsd_long$location == loc, ])
+for (loc in levels(jsd_norm_long$location)) {
+  tmp <- panel_subsample(jsd_norm_long[jsd_norm_long$location == loc, ])
   if (nrow(tmp) == 0) next
-  plot(jsd ~ avg_meth, col = as.numeric(as.factor(tmp$location)), pch = ".", data = tmp, main = loc)
+  plot(jsd_norm ~ avg_meth, col = as.numeric(as.factor(tmp$location)), pch = ".", data = tmp, main = loc)
 }
 ```
 
 
-## By patient (colored by location as before) - jsd
+## By patient (colored by location as before) - jsd_norm
 
 ```{r, fig.width = 10, fig.height = 10}
 par(mfrow = c(3, 3), pty = "s")
-for (patient in levels(jsd_long$patient)) {
-  tmp <- panel_subsample(jsd_long[jsd_long$patient == patient, ])
+for (patient in levels(jsd_norm_long$patient)) {
+  tmp <- panel_subsample(jsd_norm_long[jsd_norm_long$patient == patient, ])
   if (nrow(tmp) == 0 ||
-      !any(is.finite(tmp$jsd)) || !any(is.finite(tmp$avg_meth))) next
-  plot(jsd ~ avg_meth, col = as.numeric(as.factor(tmp$location)), pch = ".", data = tmp, main = patient[1])
+      !any(is.finite(tmp$jsd_norm)) || !any(is.finite(tmp$avg_meth))) next
+  plot(jsd_norm ~ avg_meth, col = as.numeric(as.factor(tmp$location)), pch = ".", data = tmp, main = patient[1])
 }
 ```
 
-## By patient and location - jsd
+## By patient and location - jsd_norm
 
 ```{r, fig.width = 8, fig.height = 11}
 par(mfrow = c(4, 4), pty = "s")
-for (patient in levels(jsd_long$patient)) {
-  for (loc in unique(jsd_long$location[jsd_long$patient == patient])) {
+for (patient in levels(jsd_norm_long$patient)) {
+  for (loc in unique(jsd_norm_long$location[jsd_norm_long$patient == patient])) {
     tmp <- panel_subsample(
-      jsd_long[jsd_long$patient == patient & jsd_long$location == loc, ]
+      jsd_norm_long[jsd_norm_long$patient == patient & jsd_norm_long$location == loc, ]
     )
     if (nrow(tmp) == 0 ||
-        !any(is.finite(tmp$jsd)) || !any(is.finite(tmp$avg_meth))) next
-    plot(jsd ~ avg_meth,
+        !any(is.finite(tmp$jsd_norm)) || !any(is.finite(tmp$avg_meth))) next
+    plot(jsd_norm ~ avg_meth,
       col = as.numeric(as.factor(tmp$location)),
       pch = ".", data = tmp, main = paste(loc, patient[1])
     )
@@ -582,38 +612,39 @@ if (length(nc_cols) > 0) {
 ```
 
 
-# jsd vs i_total per-window summaries {.tabset .tabset-pills}
+# jsd_norm vs i_norm per-window summaries {.tabset .tabset-pills}
 
-amet exports per-feature `jsd` (across-cell heterogeneity) and per-window
-median `i_total` (within-cell heterogeneity). Per-annotation R2 of location
-on each summary statistic is reported when the annotation matrix is present.
+amet exports per-feature `jsd_norm` (across-cell heterogeneity) and per-window
+median `i_norm` (within-cell heterogeneity), both methylation-adjusted.
+Per-annotation R2 of location on each summary statistic is reported when the
+annotation matrix is present.
 
-```{r build_jsd_median_long}
-jsd_median_long <- jsd_long %>%
-  transmute(window, jsd_median = jsd, patient, location)
-jsd_median_long$location <- factor(jsd_median_long$location,
+```{r build_jsd_norm_median_long}
+jsd_norm_median_long <- jsd_norm_long %>%
+  transmute(window, jsd_norm_median = jsd_norm, patient, location)
+jsd_norm_median_long$location <- factor(jsd_norm_median_long$location,
                                    levels = c("NC", "PT", "LN", "ML", "MP", "MO"))
 
-cat("jsd_median rows:", nrow(jsd_median_long),
-    "| groups:", length(unique(paste(jsd_median_long$patient,
-                                     jsd_median_long$location))), "\n")
+cat("jsd_norm_median rows:", nrow(jsd_norm_median_long),
+    "| groups:", length(unique(paste(jsd_norm_median_long$patient,
+                                     jsd_norm_median_long$location))), "\n")
 ```
 
 ```{r build_i_total_median_long}
-i_total_median_long <- lapply(i_total_list, function(s) {
+i_norm_median_long <- lapply(i_norm_list, function(s) {
   data.frame(
     window = names(s$median),
-    i_total_median = s$median,
+    i_norm_median = s$median,
     patient = s$patient,
     location = s$location,
     stringsAsFactors = FALSE
   )
 }) %>% bind_rows()
 
-i_total_median_long$location <- factor(i_total_median_long$location,
+i_norm_median_long$location <- factor(i_norm_median_long$location,
                                     levels = c("NC", "PT", "LN", "ML", "MP", "MO"))
 
-cat("i_total_median rows:", nrow(i_total_median_long), "\n")
+cat("i_norm_median rows:", nrow(i_norm_median_long), "\n")
 ```
 
 ```{r r2_driver_windows}
@@ -628,56 +659,56 @@ r2_safe_win <- function(y, grp) {
 if (ncol(annot) > 0 && nrow(annot) > 0) {
   ann_cols_win <- colnames(annot)[sapply(annot, function(x)
     is.numeric(x) && any(!is.na(x) & x > 0))]
-  common_win <- intersect(jsd_median_long$window, i_total_median_long$window)
+  common_win <- intersect(jsd_norm_median_long$window, i_norm_median_long$window)
   common_win <- intersect(common_win, rownames(annot))
 
   r2_drivers_win <- purrr::compact(lapply(ann_cols_win, function(a) {
     members <- rownames(annot)[!is.na(annot[[a]]) & annot[[a]] > 0]
     members <- intersect(members, common_win)
     if (length(members) < 10) return(NULL)
-    sub_J <- jsd_median_long[jsd_median_long$window %in% members, ]
-    sub_I <- i_total_median_long[i_total_median_long$window %in% members, ]
+    sub_J <- jsd_norm_median_long[jsd_norm_median_long$window %in% members, ]
+    sub_I <- i_norm_median_long[i_norm_median_long$window %in% members, ]
     data.frame(
       annotation = a,
-      r2_jsd_median = r2_safe_win(sub_J$jsd_median, sub_J$location),
-      r2_i_total_median = r2_safe_win(sub_I$i_total_median, sub_I$location),
+      r2_jsd_norm_median = r2_safe_win(sub_J$jsd_norm_median, sub_J$location),
+      r2_i_norm_median = r2_safe_win(sub_I$i_norm_median, sub_I$location),
       n_windows = length(members)
     )
   })) %>% bind_rows()
 } else {
   r2_drivers_win <- data.frame(annotation = character(),
-                               r2_jsd_median = numeric(),
-                               r2_i_total_median = numeric(),
+                               r2_jsd_norm_median = numeric(),
+                               r2_i_norm_median = numeric(),
                                n_windows = integer())
 }
 
-saveRDS(list(jsd_median_long = jsd_median_long,
-             i_total_median_long = i_total_median_long,
+saveRDS(list(jsd_norm_median_long = jsd_norm_median_long,
+             i_norm_median_long = i_norm_median_long,
              r2_drivers_win = r2_drivers_win),
         file = "crc_windows_driver_r2.rds")
 
 r2_drivers_win
 ```
 
-## jsd_median vs i_total_median median per location
+## jsd_norm_median vs i_norm_median median per location
 
 ```{r adjH_adjS_medians, fig.width = 5, fig.height = 5}
 hm_win <- inner_join(
-  jsd_median_long %>%
+  jsd_norm_median_long %>%
     group_by(annotation = "all windows", location) %>%
-    summarise(jsd_median = median(jsd_median, na.rm = TRUE), .groups = "drop"),
-  i_total_median_long %>%
+    summarise(jsd_norm_median = median(jsd_norm_median, na.rm = TRUE), .groups = "drop"),
+  i_norm_median_long %>%
     group_by(annotation = "all windows", location) %>%
-    summarise(i_total_median = median(i_total_median, na.rm = TRUE), .groups = "drop"),
+    summarise(i_norm_median = median(i_norm_median, na.rm = TRUE), .groups = "drop"),
   by = c("annotation", "location")
 )
 
-ggplot(hm_win, aes(x = jsd_median, y = i_total_median, color = location, label = location)) +
+ggplot(hm_win, aes(x = jsd_norm_median, y = i_norm_median, color = location, label = location)) +
   geom_point(size = 3) +
   scale_color_manual(values = crc_location_pal) +
   ggrepel::geom_text_repel(size = 3) +
-  labs(x = "median jsd", y = expression("median " * i[total]),
-       title = "Global jsd vs i_total per biopsy location") +
+  labs(x = expression("median " * jsd[norm]), y = expression("median " * i[norm]),
+       title = "Global jsd_norm vs i_norm per biopsy location") +
   theme_ng() +
   theme(axis.text.x = element_text(angle = 0, hjust = 0.5))
 ```

@@ -80,17 +80,11 @@ wc$cf$wcvi <- as.integer(sub("wcvi([0-9]+)_.*", "\\1", wc$cf$cell_id))
 wc$cf$target_p <- as.numeric(sub(".*_p([0-9.]+)_.*", "\\1", wc$cf$cell_id))
 wc$ft$wcvi <- as.integer(sub("wcvi([0-9]+)_.*", "\\1", wc$ft$group))
 wc$ft$target_p <- as.numeric(sub(".*_p([0-9.]+)$", "\\1", wc$ft$group))
-i_cols <- grep("^i_[0-9]+$", names(wc$cf), value = TRUE)
-k_max <- length(i_cols)
-wc$cf$h_marg <- shannon_binary(wc$cf$mean_meth)
-wc$cf$i_norm <- wc$cf$i_total / (k_max * wc$cf$h_marg)
 
 ac$cf$acvi <- as.integer(sub("acvi([0-9]+)_.*", "\\1", ac$cf$cell_id))
 ac$cf$target_p <- as.numeric(sub(".*_p([0-9.]+)_.*", "\\1", ac$cf$cell_id))
 ac$ft$acvi <- as.integer(sub("acvi([0-9]+)_.*", "\\1", ac$ft$group))
 ac$ft$target_p <- as.numeric(sub(".*_p([0-9.]+)$", "\\1", ac$ft$group))
-ac$cf$h_marg <- shannon_binary(ac$cf$mean_meth)
-ac$cf$i_norm <- ac$cf$i_total / (k_max * ac$cf$h_marg)
 
 ## ===== Panels A and B: simulator visualisations =====
 make_wcvi_examples <- function(p = 0.5, n_cpgs = 200, levels = c(1, 3, 5, 7, 10)) {

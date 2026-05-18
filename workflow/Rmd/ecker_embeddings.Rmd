@@ -104,11 +104,13 @@ knitr::opts_chunk$set(
 N_HVW <- 1000
 N_PCS <- 10
 
-## amet exposes i_total per cell per window and mean_meth per cell per window;
-## both are carried forward as separate assays for the embeddings.
+## amet exposes i_norm per cell per window and mean_meth per cell per window.
+## i_norm is amet's methylation-normalized within-cell score (see load_amet);
+## both i_norm and methylation are carried forward as separate assays for the
+## embeddings.
 assay_map <- c(
-  "i_total" = "i_total",
-  "meth"    = "methylation"
+  "i_norm" = "i_norm",
+  "meth"   = "methylation"
 )
 ```
 
@@ -135,8 +137,12 @@ filter they are never dropped to make a feature block dense.
 wd <- load_windows_h5(params$win_h5)
 man <- fread(params$manifest)
 
+## i_norm per (window, cell) is amet's methylation-normalized within-cell
+## score (NA outside the [0.1, 0.9) methylation range), returned directly by
+## load_windows_h5. Every embedding and summary below uses i_norm rather than
+## raw i_total.
 assays_list <- list(
-  i_total = wd$i_total,
+  i_norm = wd$i_norm,
   meth = wd$meth
 )
 
@@ -153,7 +159,7 @@ col_data$sub_type <- factor(col_data$sub_type)
 cc_lvls <- sort(unique(as.character(col_data$cell_class)))
 
 cat("Cells:", nrow(col_data), "\n")
-cat("Windows:", nrow(assays_list$i_total), "\n")
+cat("Windows:", nrow(assays_list$i_norm), "\n")
 cat("Assays:", paste(names(assays_list), collapse = ", "), "\n")
 cat("Cell classes:\n")
 print(table(col_data$cell_class, useNA = "ifany"))
@@ -227,12 +233,12 @@ for (nm in names(win_embeds)) {
 
 saveRDS(
   list(col_data = col_data,
-       n_windows = nrow(assays_list$i_total),
+       n_windows = nrow(assays_list$i_norm),
        n_cells = nrow(col_data),
        assay_names = names(assays_list),
        win_embeds = win_embeds,
        assay_map = assay_map),
-  "ecker_umap_windows_i_total.rds", compress = "xz"
+  "ecker_umap_windows_i_norm.rds", compress = "xz"
 )
 ```
 
@@ -243,7 +249,7 @@ per_cell_summary <- data.frame(
   major_type = col_data$major_type,
   sub_type = col_data$sub_type,
   mean_meth = colMeans(assays_list$meth,    na.rm = TRUE),
-  mean_i_total = colMeans(assays_list$i_total, na.rm = TRUE),
+  mean_i_norm = colMeans(assays_list$i_norm, na.rm = TRUE),
   stringsAsFactors = FALSE
 )
 write.csv(per_cell_summary, "ecker_embeddings_per_cell_summary.csv", row.names = FALSE)
@@ -253,12 +259,12 @@ write.csv(per_cell_summary, "ecker_embeddings_per_cell_summary.csv", row.names =
 
 
 ```{r win_cc_i_total, fig.width = ng_fig_size(2, 1, panel_mm = 60)$w, fig.height = ng_fig_size(2, 1, panel_mm = 60)$h}
-### i_total
-if (!is.null(win_embeds[["i_total"]])) {
-  p1 <- plot_umap_cellclass(win_embeds[["i_total"]]$umap,
-                            win_embeds[["i_total"]]$kept_cols, "i_total")
-  p2 <- plot_umap_majortype(win_embeds[["i_total"]]$umap,
-                            win_embeds[["i_total"]]$kept_cols, "i_total")
+### i_norm
+if (!is.null(win_embeds[["i_norm"]])) {
+  p1 <- plot_umap_cellclass(win_embeds[["i_norm"]]$umap,
+                            win_embeds[["i_norm"]]$kept_cols, "i_norm")
+  p2 <- plot_umap_majortype(win_embeds[["i_norm"]]$umap,
+                            win_embeds[["i_norm"]]$kept_cols, "i_norm")
   print(plot_grid(p1, p2, nrow = 1))
 }
 ```
@@ -386,7 +392,7 @@ write.csv(diag_df, "ecker_embedding_diagnostics.csv", row.names = FALSE)
 diag_lines <- c(
   "Ecker embedding diagnostic summary",
   paste0("Total cells: ", nrow(col_data)),
-  paste0("Total windows: ", nrow(assays_list$i_total)),
+  paste0("Total windows: ", nrow(assays_list$i_norm)),
   ""
 )
 for (lbl in diag_df$assay) {
@@ -437,13 +443,13 @@ ggplot(sil_long, aes(x = assay, y = silhouette, fill = grouping)) +
 cell_df <- data.frame(
   cell_class = col_data$cell_class,
   region = col_data$region,
-  mean_i_total = colMeans(assays_list$i_total, na.rm = TRUE),
+  mean_i_norm = colMeans(assays_list$i_norm, na.rm = TRUE),
   mean_meth = colMeans(assays_list$meth,    na.rm = TRUE)
 )
 ```
 
 ```{r violins, fig.width = ng_fig_size(4, 1)$w, fig.height = ng_fig_size(4, 2)$h}
-cell_long <- pivot_longer(cell_df, c("mean_i_total", "mean_meth"),
+cell_long <- pivot_longer(cell_df, c("mean_i_norm", "mean_meth"),
                           names_to = "metric", values_to = "value")
 
 ggplot(cell_long, aes(x = cell_class, y = value, fill = cell_class)) +
@@ -458,70 +464,19 @@ ggplot(cell_long, aes(x = cell_class, y = value, fill = cell_class)) +
 
 # Per-locus embeddings (windows as observations)
 
-Each window is embedded from its per-cell i_total vector. Points are
+Each window is embedded from its per-cell i_norm vector. Points are
 coloured by binarised annotation overlap. Cells with too few covered
 windows or windows with too many missing cells are dropped in
 `run_embedding`. Annotation-driven panels are skipped if `ann_bin`
 is empty.
 
-```{r locus_umap_i_total_data}
-i_total_window_embed <- NULL
-if (nrow(assays_list$i_total) > 0L) {
-  ## Realize the HDF5-backed assay for run_embedding.
-  ## TODO: check if memory is too greedy at this realization.
-  i_total_window_embed <- tryCatch(
-    run_embedding(as.matrix(t(assays_list$i_total)), n_hvf = N_HVW, n_pcs = N_PCS,
-                  n_neighbors = 15L, min_dist = 0.3, seed = 42L),
-    error = function(e) {
-      message("[locus_umap_i_total] failed: ", conditionMessage(e)); NULL })
-}
-```
-
-```{r locus_umap_i_total_plot, fig.width = ng_fig_size(3, 1, panel_mm = 55)$w, fig.height = ng_fig_size(3, 1, panel_mm = 55)$h}
-if (is.null(i_total_window_embed)) {
-  cat("Per-locus i_total UMAP unavailable.\n")
-} else if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
-  cat("Annotation matrix empty; rendering per-locus i_total UMAP without annotation overlay.\n")
-  df <- data.frame(UMAP1 = i_total_window_embed$umap[, 1],
-                   UMAP2 = i_total_window_embed$umap[, 2])
-  print(ggplot(df, aes(UMAP1, UMAP2)) +
-          geom_point_rast(size = 0.15, alpha = 0.4, raster.dpi = 300) +
-          labs(title = "per-locus i_total UMAP") + theme_ng())
-} else {
-  win_names <- rownames(assays_list$i_total)[i_total_window_embed$kept_cols]
-  ann_aligned <- ann_bin[match(win_names, rownames(ann_bin)), , drop = FALSE]
-  df_base <- data.frame(UMAP1 = i_total_window_embed$umap[, 1],
-                        UMAP2 = i_total_window_embed$umap[, 2],
-                        feature_id = win_names)
-  panels <- lapply(colnames(ann_aligned), function(cn) {
-    df <- df_base
-    df$overlap <- factor(ann_aligned[[cn]], levels = c(0, 1))
-    ggplot(df, aes(UMAP1, UMAP2, color = overlap)) +
-      geom_point_rast(size = 0.12, alpha = 0.55, raster.dpi = 300) +
-      scale_color_manual(values = c("0" = "#bbbbbb", "1" = "#d95f02"),
-                         na.value = "#eeeeee", drop = FALSE) +
-      labs(title = sub("_bin$", "", cn)) +
-      theme_ng(base_size = 7) +
-      theme(legend.position = "none",
-            plot.title = element_text(size = 6.5))
-  })
-  print(plot_grid(plotlist = panels, ncol = 3))
-}
-```
-
 ```{r locus_umap_i_norm_data}
-## Canonical i_norm: i_total / (k_max * H(mean_meth)) per (window, cell).
-## H is binary Shannon entropy. k_max comes from amet's --i-max-lag via params.
-## Realizes the HDF5-backed assays for the per-column i_norm loop and the
-## embedding. TODO: check if memory is too greedy at this realization.
-i_total_mat <- as.matrix(assays_list$i_total)
-meth_mat <- as.matrix(assays_list$meth)
-i_norm_mat <- matrix(NA_real_, nrow(i_total_mat), ncol(i_total_mat),
-                     dimnames = dimnames(i_total_mat))
-for (j in seq_len(ncol(i_total_mat))) {
-  i_norm_mat[, j] <- compute_i_norm(i_total_mat[, j], meth_mat[, j],
-                                    params$i_max_lag)
-}
+## i_norm per (window, cell) is amet's methylation-normalized within-cell
+## score (NA outside the [0.1, 0.9) methylation range), carried as the i_norm
+## assay. Reused here as the per-locus embedding input. The as.matrix() call
+## realizes the HDF5-backed assay.
+## TODO: check if memory is too greedy at this realization.
+i_norm_mat <- as.matrix(assays_list$i_norm)
 
 i_norm_window_embed <- NULL
 if (nrow(i_norm_mat) > 0L && sum(is.finite(i_norm_mat)) > 0L) {
@@ -565,27 +520,29 @@ if (is.null(i_norm_window_embed)) {
 ```
 
 ```{r locus_umap_jsd_data}
-## Per-locus jsd UMAP: each window has one jsd per group; embed windows in
-## group-space. Requires the windows-feature TSV (one row per (window, group)).
-jsd_window_embed <- NULL
-jsd_window_names <- character(0)
+## Per-locus jsd_norm UMAP: each window has one jsd_norm per group; embed
+## windows in group-space. Requires the windows-feature TSV (one row per
+## (window, group)). jsd_norm is amet's methylation-normalized across-cell
+## score (NA outside the [0.1, 0.9) methylation range), already in the TSV.
+jsd_norm_window_embed <- NULL
+jsd_norm_window_names <- character(0)
 if (file.exists(params$win_feature)) {
   jsd_tbl <- tryCatch(
     fread(params$win_feature, nThread = params$threads),
     error = function(e) { message("[locus_umap_jsd] read failed: ", conditionMessage(e)); NULL })
-  if (!is.null(jsd_tbl) && "jsd" %in% colnames(jsd_tbl) &&
+  if (!is.null(jsd_tbl) && "jsd_norm" %in% colnames(jsd_tbl) &&
       "feature_id" %in% colnames(jsd_tbl) && "group" %in% colnames(jsd_tbl)) {
     jsd_wide <- tryCatch(
-      dcast(jsd_tbl, feature_id ~ group, value.var = "jsd", fun.aggregate = mean),
+      dcast(jsd_tbl, feature_id ~ group, value.var = "jsd_norm", fun.aggregate = mean),
       error = function(e) { message("[locus_umap_jsd] dcast failed: ", conditionMessage(e)); NULL })
     if (!is.null(jsd_wide) && nrow(jsd_wide) > 0L && ncol(jsd_wide) > 1L) {
-      jsd_window_names <- jsd_wide$feature_id
+      jsd_norm_window_names <- jsd_wide$feature_id
       jsd_mat <- as.matrix(jsd_wide[, -1, with = FALSE])
       jsd_mat[!is.finite(jsd_mat)] <- NA
-      rownames(jsd_mat) <- jsd_window_names
+      rownames(jsd_mat) <- jsd_norm_window_names
       ## run_embedding expects features x cells; we want windows as
       ## observations, so groups become "features" via transpose.
-      jsd_window_embed <- tryCatch(
+      jsd_norm_window_embed <- tryCatch(
         run_embedding(t(jsd_mat), n_hvf = N_HVW,
                       n_pcs = max(2L, min(N_PCS, ncol(jsd_mat) - 1L)),
                       n_neighbors = 15L, min_dist = 0.3, seed = 42L),
@@ -597,19 +554,19 @@ if (file.exists(params$win_feature)) {
 ```
 
 ```{r locus_umap_jsd_plot, fig.width = ng_fig_size(3, 1, panel_mm = 55)$w, fig.height = ng_fig_size(3, 1, panel_mm = 55)$h}
-if (is.null(jsd_window_embed)) {
-  cat("Per-locus jsd UMAP unavailable.\n")
+if (is.null(jsd_norm_window_embed)) {
+  cat("Per-locus jsd_norm UMAP unavailable.\n")
 } else if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
-  df <- data.frame(UMAP1 = jsd_window_embed$umap[, 1],
-                   UMAP2 = jsd_window_embed$umap[, 2])
+  df <- data.frame(UMAP1 = jsd_norm_window_embed$umap[, 1],
+                   UMAP2 = jsd_norm_window_embed$umap[, 2])
   print(ggplot(df, aes(UMAP1, UMAP2)) +
           geom_point_rast(size = 0.15, alpha = 0.4, raster.dpi = 300) +
-          labs(title = "per-locus jsd UMAP") + theme_ng())
+          labs(title = "per-locus jsd_norm UMAP") + theme_ng())
 } else {
-  win_names <- jsd_window_names[jsd_window_embed$kept_cols]
+  win_names <- jsd_norm_window_names[jsd_norm_window_embed$kept_cols]
   ann_aligned <- ann_bin[match(win_names, rownames(ann_bin)), , drop = FALSE]
-  df_base <- data.frame(UMAP1 = jsd_window_embed$umap[, 1],
-                        UMAP2 = jsd_window_embed$umap[, 2],
+  df_base <- data.frame(UMAP1 = jsd_norm_window_embed$umap[, 1],
+                        UMAP2 = jsd_norm_window_embed$umap[, 2],
                         feature_id = win_names)
   panels <- lapply(colnames(ann_aligned), function(cn) {
     df <- df_base

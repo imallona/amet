@@ -1,6 +1,7 @@
 ## Evaluation: the within-cell score should be flat against marginal p when
 ## there is no comethylation and positive when there is. Emits an unadjusted
-## (i_total) and an adjusted (i_norm) variant for the report tabset.
+## (i_total) and an adjusted (i_norm) variant for the report tabset. i_norm
+## comes directly from amet (NA outside methylation range [0.1, 0.9)).
 
 suppressPackageStartupMessages({
     library(optparse)
@@ -31,8 +32,6 @@ shannon_binary <- function(p) {
     out[safe] <- -p[safe] * log2(p[safe]) - (1 - p[safe]) * log2(1 - p[safe])
     out[!safe] <- NA_real_; out
 }
-i_cols <- grep("^i_[0-9]+$", names(df), value = TRUE); k_max <- length(i_cols)
-df$i_norm <- df$i_total / (k_max * shannon_binary(df$mean_meth))
 
 agg <- df %>%
     filter(is.finite(i_total), is.finite(i_norm)) %>%

@@ -1,5 +1,6 @@
 ## JSD scales monotonically with how different the two mixture components are.
 ## Emits an unadjusted (jsd) and an adjusted (jsd_norm) variant for the tabset.
+## jsd_norm comes directly from amet (NA outside methylation range [0.1, 0.9)).
 
 suppressPackageStartupMessages({
     library(optparse); library(ggplot2); library(dplyr)
@@ -21,8 +22,6 @@ shannon_binary <- function(p) {
 df <- read.table(gzfile(opt$feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
 df$delta <- as.numeric(sub("d", "", df$group))
-df$jsd_norm <- df$jsd / (2 * shannon_binary(df$mean_meth_mean))
-df$jsd_norm[!is.finite(df$jsd_norm)] <- NA
 
 divergence_plot <- function(score_col, ylab) {
     ggplot(df, aes(x = delta, y = .data[[score_col]])) +

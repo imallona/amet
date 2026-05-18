@@ -149,4 +149,18 @@ pD <- ggplot(cf[is.finite(cf$i_norm), ], aes(x = mean_meth, y = i_norm)) +
 combined <- pA / pB / pC / pD +
     plot_annotation(subtitle = annot, theme = theme(plot.subtitle = element_text(size = 6)))
 save_eval(combined, metrics, opt$output_prefix, width_mm = 220, height_mm = 280)
+
+## Dedicated unadjusted-vs-adjusted scatter: per-group JSD against JSD_norm,
+## coloured by the true acVI. Shows how the normalization redistributes groups
+## and whether it preserves the acVI ordering.
+scatter_df <- ft[is.finite(ft$jsd) & is.finite(ft$jsd_norm), ]
+p_scatter <- ggplot(scatter_df, aes(x = jsd, y = jsd_norm, colour = acvi)) +
+    geom_point(alpha = 0.6, size = 1) +
+    scale_colour_viridis_c(option = "viridis") +
+    labs(x = "JSD (unadjusted)", y = expression(JSD[norm] ~ "(adjusted)"),
+         colour = "acVI",
+         title = "JSD vs JSD_norm per group, coloured by true acVI") +
+    theme_ng() + theme(aspect.ratio = 1)
+save_eval(p_scatter, scatter_df, paste0(opt$output_prefix, "_scatter"),
+          width_mm = 90, height_mm = 90)
 message("[eval_acvi_recovery] done")

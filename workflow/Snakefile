@@ -29,17 +29,26 @@ include: op.join("rules", "ecker.smk")
 SIM = op.join(RESULTS, "simulations")
 
 EVAL_OUTPUTS = [
-    op.join(SIM, "eval", "p_decoupling.pdf"),
+    op.join(SIM, "eval", "p_decoupling_unadjusted.pdf"),
+    op.join(SIM, "eval", "p_decoupling_adjusted.pdf"),
     op.join(SIM, "eval", "simulator_diagnostics.pdf"),
     op.join(SIM, "eval", "lag_profile.pdf"),
-    op.join(SIM, "eval", "sparsity.pdf"),
-    op.join(SIM, "eval", "feature_length.pdf"),
-    op.join(SIM, "eval", "jsd_mixture_k.pdf"),
-    op.join(SIM, "eval", "jsd_divergence.pdf"),
-    op.join(SIM, "eval", "n_cells.pdf"),
-    op.join(SIM, "eval", "vs_marginal_baseline.pdf"),
+    op.join(SIM, "eval", "sparsity_unadjusted.pdf"),
+    op.join(SIM, "eval", "sparsity_adjusted.pdf"),
+    op.join(SIM, "eval", "feature_length_unadjusted.pdf"),
+    op.join(SIM, "eval", "feature_length_adjusted.pdf"),
+    op.join(SIM, "eval", "jsd_mixture_k_unadjusted.pdf"),
+    op.join(SIM, "eval", "jsd_mixture_k_adjusted.pdf"),
+    op.join(SIM, "eval", "jsd_divergence_unadjusted.pdf"),
+    op.join(SIM, "eval", "jsd_divergence_adjusted.pdf"),
+    op.join(SIM, "eval", "n_cells_unadjusted.pdf"),
+    op.join(SIM, "eval", "n_cells_adjusted.pdf"),
+    op.join(SIM, "eval", "vs_marginal_baseline_unadjusted.pdf"),
+    op.join(SIM, "eval", "vs_marginal_baseline_adjusted.pdf"),
     op.join(SIM, "eval", "wcvi_recovery.pdf"),
+    op.join(SIM, "eval", "wcvi_recovery_scatter.pdf"),
     op.join(SIM, "eval", "acvi_recovery.pdf"),
+    op.join(SIM, "eval", "acvi_recovery_scatter.pdf"),
     op.join(SIM, "eval", "benchmark_summary.pdf"),
     op.join(SIM, "eval", "tool_comparison.pdf"),
     op.join(SIM, "eval", "consensus_perturbation.pdf"),
@@ -166,8 +175,8 @@ rule run_amet_p_sweep:
 rule eval_p_decoupling:
     input: cell_feature = op.join(SIM, "amet", "p_sweep", "p_sweep.cell_feature.tsv.gz")
     output:
-        op.join(SIM, "eval", "p_decoupling.pdf"),
-        op.join(SIM, "eval", "p_decoupling.csv"),
+        multiext(op.join(SIM, "eval", "p_decoupling_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "p_decoupling_adjusted"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "p_decoupling")
     shell:
@@ -187,7 +196,9 @@ rule eval_simulator_diagnostics:
 
 rule eval_vs_marginal_baseline:
     input: cell_feature = op.join(SIM, "amet", "p_sweep", "p_sweep.cell_feature.tsv.gz")
-    output: op.join(SIM, "eval", "vs_marginal_baseline.pdf")
+    output:
+        multiext(op.join(SIM, "eval", "vs_marginal_baseline_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "vs_marginal_baseline_adjusted"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "vs_marginal_baseline")
     shell:
@@ -289,7 +300,9 @@ rule run_amet_sparsity_sweep:
 
 rule eval_sparsity:
     input: cell_feature = op.join(SIM, "amet", "sparsity_sweep", "sparsity_sweep.cell_feature.tsv.gz")
-    output: op.join(SIM, "eval", "sparsity.pdf")
+    output:
+        multiext(op.join(SIM, "eval", "sparsity_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "sparsity_adjusted"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "sparsity")
     shell:
@@ -340,7 +353,9 @@ rule run_amet_feature_length_sweep:
 
 rule eval_feature_length:
     input: cell_feature = op.join(SIM, "amet", "feature_length_sweep", "feature_length_sweep.cell_feature.tsv.gz")
-    output: op.join(SIM, "eval", "feature_length.pdf")
+    output:
+        multiext(op.join(SIM, "eval", "feature_length_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "feature_length_adjusted"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "feature_length")
     shell:
@@ -392,7 +407,9 @@ rule run_amet_mixture_k_sweep:
 
 rule eval_jsd_mixture_k:
     input: feature = op.join(SIM, "amet", "mixture_k_sweep", "mixture_k_sweep.feature.tsv.gz")
-    output: op.join(SIM, "eval", "jsd_mixture_k.pdf")
+    output:
+        multiext(op.join(SIM, "eval", "jsd_mixture_k_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "jsd_mixture_k_adjusted"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "jsd_mixture_k")
     shell:
@@ -444,7 +461,9 @@ rule run_amet_mixture_divergence_sweep:
 
 rule eval_jsd_divergence:
     input: feature = op.join(SIM, "amet", "mixture_divergence_sweep", "mixture_divergence_sweep.feature.tsv.gz")
-    output: op.join(SIM, "eval", "jsd_divergence.pdf")
+    output:
+        multiext(op.join(SIM, "eval", "jsd_divergence_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "jsd_divergence_adjusted"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "jsd_divergence")
     shell:
@@ -495,7 +514,9 @@ rule run_amet_n_cells_sweep:
 
 rule eval_n_cells:
     input: feature = op.join(SIM, "amet", "n_cells_sweep", "n_cells_sweep.feature.tsv.gz")
-    output: op.join(SIM, "eval", "n_cells.pdf")
+    output:
+        multiext(op.join(SIM, "eval", "n_cells_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "n_cells_adjusted"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "n_cells")
     shell:
@@ -551,7 +572,9 @@ rule eval_wcvi_recovery:
         cell_feature = op.join(SIM, "amet", "wcvi_sweep", "wcvi_sweep.cell_feature.tsv.gz"),
         feature = op.join(SIM, "amet", "wcvi_sweep", "wcvi_sweep.feature.tsv.gz"),
         pair_counts = op.join(SIM, "amet", "wcvi_sweep", "wcvi_sweep.pair_counts.tsv.gz"),
-    output: op.join(SIM, "eval", "wcvi_recovery.pdf")
+    output:
+        multiext(op.join(SIM, "eval", "wcvi_recovery"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "wcvi_recovery_scatter"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "wcvi_recovery")
     shell:
@@ -608,7 +631,9 @@ rule eval_acvi_recovery:
         cell_feature = op.join(SIM, "amet", "acvi_sweep", "acvi_sweep.cell_feature.tsv.gz"),
         feature = op.join(SIM, "amet", "acvi_sweep", "acvi_sweep.feature.tsv.gz"),
         pair_counts = op.join(SIM, "amet", "acvi_sweep", "acvi_sweep.pair_counts.tsv.gz"),
-    output: op.join(SIM, "eval", "acvi_recovery.pdf")
+    output:
+        multiext(op.join(SIM, "eval", "acvi_recovery"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "acvi_recovery_scatter"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "acvi_recovery")
     shell:

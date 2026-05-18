@@ -147,4 +147,18 @@ pD <- ggplot(ft, aes(x = mean_meth_mean, y = jsd)) +
 combined <- pA / pB / pC / pD +
     plot_annotation(subtitle = annot, theme = theme(plot.subtitle = element_text(size = 6)))
 save_eval(combined, metrics, opt$output_prefix, width_mm = 220, height_mm = 280)
+
+## Dedicated unadjusted-vs-adjusted scatter: per-cell I_total against I_norm,
+## coloured by the true wcVI. Shows how the normalization redistributes cells
+## and whether it preserves the wcVI ordering.
+scatter_df <- cf[is.finite(cf$i_total) & is.finite(cf$i_norm), ]
+p_scatter <- ggplot(scatter_df, aes(x = i_total, y = i_norm, colour = wcvi)) +
+    geom_point(alpha = 0.4, size = 0.5) +
+    scale_colour_viridis_c(option = "viridis") +
+    labs(x = expression(I[total] ~ "(unadjusted)"),
+         y = expression(I[norm] ~ "(adjusted)"), colour = "wcVI",
+         title = "I_total vs I_norm per cell, coloured by true wcVI") +
+    theme_ng() + theme(aspect.ratio = 1)
+save_eval(p_scatter, scatter_df, paste0(opt$output_prefix, "_scatter"),
+          width_mm = 90, height_mm = 90)
 message("[eval_wcvi_recovery] done")

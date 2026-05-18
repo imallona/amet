@@ -45,9 +45,11 @@ EVAL_OUTPUTS = [
     op.join(SIM, "eval", "n_cells_adjusted.pdf"),
     op.join(SIM, "eval", "vs_marginal_baseline_unadjusted.pdf"),
     op.join(SIM, "eval", "vs_marginal_baseline_adjusted.pdf"),
-    op.join(SIM, "eval", "wcvi_recovery.pdf"),
+    op.join(SIM, "eval", "wcvi_recovery_unadjusted.pdf"),
+    op.join(SIM, "eval", "wcvi_recovery_adjusted.pdf"),
     op.join(SIM, "eval", "wcvi_recovery_scatter.pdf"),
-    op.join(SIM, "eval", "acvi_recovery.pdf"),
+    op.join(SIM, "eval", "acvi_recovery_unadjusted.pdf"),
+    op.join(SIM, "eval", "acvi_recovery_adjusted.pdf"),
     op.join(SIM, "eval", "acvi_recovery_scatter.pdf"),
     op.join(SIM, "eval", "benchmark_summary.pdf"),
     op.join(SIM, "eval", "tool_comparison.pdf"),
@@ -573,7 +575,8 @@ rule eval_wcvi_recovery:
         feature = op.join(SIM, "amet", "wcvi_sweep", "wcvi_sweep.feature.tsv.gz"),
         pair_counts = op.join(SIM, "amet", "wcvi_sweep", "wcvi_sweep.pair_counts.tsv.gz"),
     output:
-        multiext(op.join(SIM, "eval", "wcvi_recovery"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "wcvi_recovery_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "wcvi_recovery_adjusted"), ".pdf", ".svg", ".csv"),
         multiext(op.join(SIM, "eval", "wcvi_recovery_scatter"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "wcvi_recovery")
@@ -632,7 +635,8 @@ rule eval_acvi_recovery:
         feature = op.join(SIM, "amet", "acvi_sweep", "acvi_sweep.feature.tsv.gz"),
         pair_counts = op.join(SIM, "amet", "acvi_sweep", "acvi_sweep.pair_counts.tsv.gz"),
     output:
-        multiext(op.join(SIM, "eval", "acvi_recovery"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "acvi_recovery_unadjusted"), ".pdf", ".svg", ".csv"),
+        multiext(op.join(SIM, "eval", "acvi_recovery_adjusted"), ".pdf", ".svg", ".csv"),
         multiext(op.join(SIM, "eval", "acvi_recovery_scatter"), ".pdf", ".svg", ".csv"),
     conda: R_TOOLS_ENV
     params: prefix = op.join(SIM, "eval", "acvi_recovery")

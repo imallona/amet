@@ -123,12 +123,12 @@ acvi_ex <- make_acvi_examples()
 lollipop_fill <- scale_fill_manual(values = c("0" = "white", "1" = "black"),
                                    guide = "none")
 pA <- ggplot(wcvi_ex, aes(x = pos, y = factor(wcvi), fill = factor(bit))) +
-    geom_point(shape = 21, size = 1.2, stroke = 0.25, colour = "black") +
+    geom_point(shape = 21, size = 0.4, stroke = 0.1, colour = "black") +
     lollipop_fill +
     labs(x = "CpG position", y = "wcVI", title = "A. wcVI cell examples (p = 0.5)") +
     theme_ng() + theme(aspect.ratio = NULL)
 pB <- ggplot(acvi_ex, aes(x = pos, y = factor(cell), fill = factor(bit))) +
-    geom_point(shape = 21, size = 1.2, stroke = 0.25, colour = "black") +
+    geom_point(shape = 21, size = 0.4, stroke = 0.1, colour = "black") +
     lollipop_fill +
     facet_wrap(~ acvi, ncol = 1, scales = "free_y", labeller = label_both) +
     labs(x = "CpG position", y = "cell",
@@ -166,7 +166,7 @@ corner_ex$corner <- factor(corner_ex$corner,
                                       "wcVI=10, acVI=1", "wcVI=10, acVI=10"))
 
 pCorner <- ggplot(corner_ex, aes(x = pos, y = factor(cell), fill = factor(bit))) +
-    geom_point(shape = 21, size = 1.2, stroke = 0.25, colour = "black") +
+    geom_point(shape = 21, size = 0.4, stroke = 0.1, colour = "black") +
     lollipop_fill +
     facet_wrap(~ corner, ncol = 2) +
     labs(x = "CpG position", y = "cell",

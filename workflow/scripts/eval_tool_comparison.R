@@ -94,7 +94,7 @@ eval_set <- function(j, true_col, score_cols) {
     }))
 }
 
-scores_all <- c("i_norm", "jsd_norm",
+scores_all <- c("i_total", "i_norm", "jsd", "jsd_norm",
                 "mu", "gamma", "epsilon", "eITH")
 wc_metrics <- cbind(axis = "wcVI", eval_set(wc_joined, "wcvi", scores_all))
 ac_metrics <- cbind(axis = "acVI", eval_set(ac_joined, "acvi", scores_all))
@@ -119,7 +119,9 @@ bench <- rbind(
 )
 
 tool_pal <- c(amet = "#1b9e77", scMET = "#d95f02", epiCHAOS = "#7570b3")
-score_pal <- c(i_norm = "#1b9e77", jsd_norm = "#1b9e77",
+## amet adjusted scores in dark green, amet unadjusted in light green.
+score_pal <- c(i_total = "#66c2a4", i_norm = "#1b9e77",
+               jsd = "#66c2a4", jsd_norm = "#1b9e77",
                mu = "#d95f02", gamma = "#d95f02", epsilon = "#d95f02",
                eITH = "#7570b3")
 

@@ -219,10 +219,16 @@ Each cell is an independent realisation of the Markov-with-repeat process at mar
 
 The figure shows the marginal-normalised `I_norm = I_total / (k_max * H(p_hat))` as the headline within-cell score, and per-group JSD as the across-cell score. NMI / Spearman / Kendall in the subtitle quantify recovery of the wcVI ranking. Negative correlation is expected: lower wcVI (more regular) -> higher score.
 
-## Recovery panels
+## Unadjusted (I_total / JSD)
 
-```{r wcvi, results = "asis"}
-show_plot("wcvi_recovery")
+```{r wcvi_unadj, results = "asis"}
+show_plot("wcvi_recovery_unadjusted")
+```
+
+## Adjusted (I_norm / JSD_norm)
+
+```{r wcvi_adj, results = "asis"}
+show_plot("wcvi_recovery_adjusted")
 ```
 
 ## Unadjusted vs adjusted
@@ -239,10 +245,16 @@ Each (acVI, target_p) group uses the same Markov-with-repeat process as wcVI, bu
 
 Within each (acVI, target_p) group all cells share the same target marginal exactly, so JSD reflects only structural divergence; no marginal correction is needed for the simulator setup.
 
-## Recovery panels
+## Unadjusted (JSD / I_total)
 
-```{r acvi, results = "asis"}
-show_plot("acvi_recovery")
+```{r acvi_unadj, results = "asis"}
+show_plot("acvi_recovery_unadjusted")
+```
+
+## Adjusted (JSD_norm / I_norm)
+
+```{r acvi_adj, results = "asis"}
+show_plot("acvi_recovery_adjusted")
 ```
 
 ## Unadjusted vs adjusted

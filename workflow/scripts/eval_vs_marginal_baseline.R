@@ -55,8 +55,8 @@ marginal_plot <- function(score_col, score_label) {
                                                 c(score_label, "H(p)"))) +
         scale_shape_manual(values = setNames(c(16, 1), c(score_label, "H(p)"))) +
         scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
-        labs(x = "mean methylation", y = "score",
-             colour = "structure", linetype = "score", shape = "score",
+        labs(x = "mean methylation", y = score_label,
+             colour = "structure", linetype = "series", shape = "series",
              title = paste0("amet ", score_label,
                             " (solid) vs marginal-only Shannon H(p) (dashed)")) +
         theme_ng() + theme(aspect.ratio = NULL)

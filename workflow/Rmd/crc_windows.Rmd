@@ -424,7 +424,8 @@ for (loc in levels(jsd_long$location)) {
 par(mfrow = c(3, 3), pty = "s")
 for (patient in levels(jsd_long$patient)) {
   tmp <- panel_subsample(jsd_long[jsd_long$patient == patient, ])
-  if (nrow(tmp) == 0) next
+  if (nrow(tmp) == 0 ||
+      !any(is.finite(tmp$jsd)) || !any(is.finite(tmp$avg_meth))) next
   plot(jsd ~ avg_meth, col = as.numeric(as.factor(tmp$location)), pch = ".", data = tmp, main = patient[1])
 }
 ```
@@ -438,7 +439,8 @@ for (patient in levels(jsd_long$patient)) {
     tmp <- panel_subsample(
       jsd_long[jsd_long$patient == patient & jsd_long$location == loc, ]
     )
-    if (nrow(tmp) == 0) next
+    if (nrow(tmp) == 0 ||
+        !any(is.finite(tmp$jsd)) || !any(is.finite(tmp$avg_meth))) next
     plot(jsd ~ avg_meth,
       col = as.numeric(as.factor(tmp$location)),
       pch = ".", data = tmp, main = paste(loc, patient[1])

@@ -112,8 +112,11 @@ cat("Major types:", length(unique(man$major_type)), "\n")
 ## read whole). Per-window-per-group jsd is read later from win_feature,
 ## where the per-annotation aggregation needs it.
 wd <- load_windows_h5(params$win_h5)
-i_total_mat <- wd$i_total
-meth_mat <- wd$meth
+## Realize the HDF5-backed assays into memory once. The per-cell and
+## per-annotation aggregations below would otherwise re-stream the whole
+## column-chunked store on every colMeans, which is prohibitively slow.
+i_total_mat <- as.matrix(wd$i_total)
+meth_mat <- as.matrix(wd$meth)
 
 keep_cols <- intersect(c("cell_id", "cell_class", "major_type", "region", "sub_type"),
                        colnames(man))

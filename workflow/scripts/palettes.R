@@ -264,3 +264,28 @@ mark_type_shapes <- c(
   "enhancer" = 16L,
   "promoter" = 17L
 )
+
+# ---------------------------------------------------------------------------
+# Shared: continuous score heatmap ramps
+# ---------------------------------------------------------------------------
+
+## Sequential ramps for amet scores in ComplexHeatmap, hued to match
+## driver_pal: within-cell scores (i_total, i_norm) share the
+## within-cell-driven orange, across-cell scores (jsd, jsd_norm) share the
+## across-cell-driven blue. Stored as white-to-hue endpoints; build a heatmap
+## colour function with score_heat_ramp().
+wc_heat_cols <- c("#FFFFFF", "#D55E00")
+ac_heat_cols <- c("#FFFFFF", "#0072B2")
+
+## Build a circlize::colorRamp2 over `limits` (length-2 numeric) for a score
+## family: "wc" (within-cell) or "ac" (across-cell). Degenerate limits fall
+## back to c(0, 1).
+score_heat_ramp <- function(family, limits) {
+  cols <- switch(family,
+                 wc = wc_heat_cols,
+                 ac = ac_heat_cols,
+                 stop("score_heat_ramp: family must be 'wc' or 'ac'"))
+  if (length(limits) != 2 || !all(is.finite(limits)) || limits[1] == limits[2])
+    limits <- c(0, 1)
+  circlize::colorRamp2(seq(limits[1], limits[2], length.out = length(cols)), cols)
+}

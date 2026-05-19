@@ -61,7 +61,7 @@ embeds <- readRDS("crc_embeddings_debug.rds")
 
 Panels A-H assembled on one page:
 A) schematic of feature spaces and biological groupings;
-B) per-window UMAPs on i_norm and i_total_resid, coloured by location and patient;
+B) per-window UMAPs on i_norm, coloured by location and patient;
 C) per-variable median variance explained;
 D) median I_norm per biopsy location and annotation (heatmap);
 E) per-cell entropy summaries by biopsy location;
@@ -175,11 +175,8 @@ mk_umap_df <- function(em, metric) {
   )
 }
 
-umap_df_B <- bind_rows(
-  mk_umap_df(embeds$win_embeds$i_norm, "i_norm"),
-  mk_umap_df(embeds$win_embeds$i_total_resid,    "i_total_resid")
-)
-umap_df_B$metric <- factor(umap_df_B$metric, levels = c("i_norm", "i_total_resid"))
+umap_df_B <- mk_umap_df(embeds$win_embeds$i_norm, "i_norm")
+umap_df_B$metric <- factor(umap_df_B$metric, levels = "i_norm")
 
 p_loc <- ggplot(umap_df_B, aes(UMAP1, UMAP2, color = location)) +
   geom_point_rast(size = 0.2, alpha = 0.5, raster.dpi = 300) +
@@ -218,7 +215,7 @@ pB <- wrap_elements(p_loc / p_pat)
 
 ```{r fc-panel-c}
 ve_win_long$assay <- factor(ve_win_long$assay,
-                            levels = c("i_total", "i_total_resid", "methylation"))
+                            levels = c("i_norm", "methylation"))
 
 pC <- ggplot(ve_win_long, aes(x = assay, y = median_ve, fill = variable)) +
   geom_col(position = position_dodge(width = 0.8)) +
@@ -251,13 +248,12 @@ col_meta_d <- sample_df %>%
 col_meta_d <- col_meta_d[match(colnames(mat_sample), col_meta_d$sample), ]
 
 mat_finite <- mat_sample[is.finite(mat_sample)]
-if (length(unique(mat_finite)) >= 3) {
-  qd <- quantile(mat_finite, c(0.05, 0.5, 0.95))
-  if (length(unique(qd)) < 3) qd <- c(min(mat_finite), median(mat_finite), max(mat_finite))
-  col_fun_d <- colorRamp2(qd, c("navy", "white", "firebrick"))
-} else {
-  col_fun_d <- colorRamp2(c(0, 0.5, 1), c("navy", "white", "firebrick"))
-}
+## i_norm is a non-negative within-cell score, so the heatmap uses the
+## sequential within-cell ramp clipped to the 5th-95th percentile range
+## rather than a diverging scale, which would imply a meaningless midpoint.
+qd <- if (length(unique(mat_finite)) >= 2)
+  quantile(mat_finite, c(0.05, 0.95)) else c(0, 1)
+col_fun_d <- score_heat_ramp("wc", qd)
 
 annotation_category <- function(ann) {
   dplyr::case_when(
@@ -323,13 +319,13 @@ if (panel_d_ok) {
 ```
 
 ```{r fc-panel-e}
-pE <- ggplot(cell_df_all, aes(x = mean_meth, y = mean_i_total_resid, color = location)) +
+pE <- ggplot(cell_df_all, aes(x = mean_meth, y = mean_i_norm, color = location)) +
   geom_point(size = 0.5, alpha = 0.6) +
   geom_smooth(aes(group = location), method = "lm", se = FALSE,
               linewidth = 0.5) +
   scale_color_manual(values = crc_location_pal) +
   facet_wrap(~ patient, nrow = 1) +
-  labs(x = "cell mean methylation", y = "cell mean i_total_resid") +
+  labs(x = "cell mean methylation", y = "cell mean i_norm") +
   guides(x = guide_x_nolap(),
          color = guide_legend(override.aes = list(size = 2.5, alpha = 1))) +
   theme_ng(base_size = 10) +
@@ -700,13 +696,13 @@ if (panel_d_ok) {
 ```
 
 ```{r fc-panel-e-v2}
-pE_v2 <- ggplot(cell_df_all, aes(x = mean_meth, y = mean_i_total_resid, color = location)) +
+pE_v2 <- ggplot(cell_df_all, aes(x = mean_meth, y = mean_i_norm, color = location)) +
   geom_point(size = 0.25, alpha = 0.6) +
   geom_smooth(aes(group = location), method = "lm", se = FALSE,
               linewidth = 0.35) +
   scale_color_manual(values = crc_location_pal) +
   facet_wrap(~ patient, nrow = 2) +
-  labs(x = "cell mean methylation", y = "cell mean i_total_resid") +
+  labs(x = "cell mean methylation", y = "cell mean i_norm") +
   guides(x = guide_x_nolap(),
          color = guide_legend(override.aes = list(size = 1.5, alpha = 1),
                               nrow = 1)) +
@@ -781,10 +777,10 @@ if (driver_ok) {
 ```{r single-page-combined-v2, fig.width = 8.27, fig.height = 8.5}
 row1_v2 <- pA_v2 + pB_v2 + pC_v2 + plot_layout(widths = c(1.4, 4.4, 0.9))
 row2_v2 <- pD_v2 + pE_v2 + plot_layout(widths = c(1, 1))
-row3_v2 <- pF_v2 + pG_v2 + pH_v2 + plot_layout(widths = c(2, 1, 2))
+row3_v2 <- pF_v2 + pG_v2 + pH_v2 + plot_layout(widths = c(2, 1, 3))
 
 compact_fig <- row1_v2 / row2_v2 / row3_v2 +
-  plot_layout(heights = c(2.3, 1.4, 1)) +
+  plot_layout(heights = c(2.3, 1.4, 1.5)) +
   plot_annotation(tag_levels = "A",
                   theme = theme(
                     plot.tag = element_text(size = 9, face = "bold"),

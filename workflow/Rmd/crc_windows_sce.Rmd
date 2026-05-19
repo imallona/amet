@@ -243,22 +243,26 @@ ggplot(df_violin, aes(x = location, y = value)) +
        title = "Distribution per location and patient")
 ```
 
-```{r, fig.width = 8, fig.height = 4}
+## QC control: i_total_resid vs i_norm
+
+`i_total_resid` (per-window regression residuals on methylation) and `i_norm` (amet's analytical `i_total / (k_max * H(p_hat))`) are two ways to decouple `i_total` from methylation. `i_total_resid` is kept only as an internal control; this panel checks that the two agree at the per-cell level. The headline CRC figures use `i_norm`.
+
+```{r i_norm_vs_resid_qc, fig.width = 5, fig.height = 5}
 df_cells <- data.frame(
-  mean_i_total = colMeans(assay(windows_sce, "i_total")),
-  mean_i_total_resid = colMeans(assay(windows_sce, "i_total_resid")),
-  location = colData(windows_sce)$location,
-  patient = colData(windows_sce)$patient
+  mean_i_norm = colMeans(assay(windows_sce, "i_norm"), na.rm = TRUE),
+  mean_i_total_resid = colMeans(assay(windows_sce, "i_total_resid"), na.rm = TRUE),
+  location = colData(windows_sce)$location
 )
+qc_r <- suppressWarnings(cor(df_cells$mean_i_norm, df_cells$mean_i_total_resid,
+                             use = "complete.obs"))
 
-ggplot(df_cells, aes(x = mean_i_total, y = mean_i_total_resid, color = location)) +
-  geom_point(alpha = 0.8) +
+ggplot(df_cells, aes(x = mean_i_norm, y = mean_i_total_resid, color = location)) +
+  geom_point(alpha = 0.8, size = 0.8) +
+  scale_color_manual(values = crc_location_pal) +
   theme_ng() +
-    facet_wrap(~patient) +
-  labs(x = expression("mean " * i[total]),
-       y = expression("mean " * i[total] * " corrected"),
-       title = "mean i_total vs mean i_total (corrected), per cell")
-
+  labs(x = "cell mean i_norm",
+       y = "cell mean i_total_resid",
+       title = sprintf("QC: i_norm vs i_total_resid (r = %.2f)", qc_r))
 ```
 
 Row annotation is loaded from the windows_annotation TSV and merged onto the

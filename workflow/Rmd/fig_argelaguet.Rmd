@@ -397,10 +397,9 @@ keep_cols <- colSums(!is.na(mat)) >= 2
 mat <- mat[keep_rows, keep_cols, drop = FALSE]
 wide <- wide[keep_rows, , drop = FALSE]
 
-brk <- c(min(mat, na.rm = TRUE),
-         mean(range(mat, na.rm = TRUE)),
-         max(mat, na.rm = TRUE))
-col_fun_j <- colorRamp2(brk, c("navy", "white", "firebrick"))
+## i_norm is a non-negative within-cell score; use the sequential within-cell
+## ramp, not a diverging scale that would imply a meaningless midpoint.
+col_fun_j <- score_heat_ramp("wc", range(mat, na.rm = TRUE))
 lc_pal <- argelaguet_lineage_class_pal[sort(unique(wide$lineage_class))]
 ```
 

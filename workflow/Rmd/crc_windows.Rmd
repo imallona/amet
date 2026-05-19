@@ -483,95 +483,59 @@ for (patient in levels(jsd_norm_long$patient)) {
 
 ## Data prep for differential testing
 
-`process_reports2` builds the per-cell, per-window i_total and methylation
-matrices, summarises them per (patient, sub-location) group, and applies a
-50% row-NA filter. The result feeds every contrast in `diff_entropy_test()`
-below.
+Differential-entropy testing is restricted to patient CRC01, the only patient biopsied across all five locations (NC, PT, LN, ML, MP). Within one patient every location contrast needs no `patient` covariate and carries no patient/location confounding, so contrasts that are unestimable in a multi-patient pool (ML, MP, sampled in too few patients) stay testable here. The unit of analysis is the single cell: `process_reports2` reads the CRC01 cell_feature tables into per-cell, per-window `i_total` and methylation matrices, leaving unobserved (cell, window) pairs as NA so the per-window model drops them rather than reading a structural zero as data. A 50% row-NA filter then removes windows seen in fewer than half the CRC01 cells. The result feeds every contrast in `diff_entropy_test()` below.
 
 ```{r}
 process_reports2 <- function(cf_fp) {
-  fn <- basename(cf_fp)
-  patient <- sub(regex_combo, "\\1", fn)
-  location <- sub(regex_combo, "\\2", fn)
-
-  fe_fp <- file.path(dirname(cf_fp),
-                     sub("\\.cell_feature\\.tsv\\.gz$", ".feature.tsv.gz", fn))
-
   cf <- fread(cf_fp)
   cf[, region := fid2region[feature_id]]
   cf <- cf[!is.na(region)]
-
-  fe <- if (file.exists(fe_fp)) fread(fe_fp) else data.table()
-  if (nrow(fe) > 0) {
-    fe[, region := fid2region[feature_id]]
-    fe <- fe[!is.na(region)]
-  }
 
   rows <- sort(unique(cf$region))
   cols <- sort(unique(cf$cell_id))
   cf[, ri := match(region, rows)]
   cf[, ci := match(cell_id, cols)]
-  se <- sparseMatrix(i = cf$ri, j = cf$ci, x = cf$i_total,
-                     dims = c(length(rows), length(cols)),
-                     dimnames = list(rows, cols))
-  ms <- sparseMatrix(i = cf$ri, j = cf$ci, x = cf$mean_meth,
-                     dims = c(length(rows), length(cols)),
-                     dimnames = list(rows, cols))
 
-  out <- cf[, .(cell_meth = mean(mean_meth, na.rm = TRUE)), by = cell_id]
-  setorder(out, cell_id)
+  ## NA-initialised so unobserved (cell, window) pairs stay missing instead
+  ## of collapsing to a structural zero that the model would read as data.
+  i_total <- matrix(NA_real_, length(rows), length(cols),
+                    dimnames = list(rows, cols))
+  meth <- i_total
+  i_total[cbind(cf$ri, cf$ci)] <- cf$i_total
+  meth[cbind(cf$ri, cf$ci)] <- cf$mean_meth
 
-  jsd_dt <- if (nrow(fe) > 0)
-    fe[, .(jsd = jsd, avg_meth = mean_meth_mean)] else
-    data.table(jsd = numeric(0), avg_meth = numeric(0))
-
-  list(
-    jsd = jsd_dt,
-    i_total = se, meth = ms, cell_meth = out$cell_meth
-  )
+  list(i_total = i_total, meth = meth)
 }
 
-all_data <- bplapply(cf_files, process_reports2, BPPARAM = param)
-i_total_mat <- do.call(cbind, lapply(all_data, \(x) x$i_total))
-meths <- do.call(cbind, lapply(all_data, \(x) x$meth))
+crc01_files <- cf_files[get_patient(basename(cf_files)) == "CRC01"]
+stopifnot(length(crc01_files) > 0)
+all_data <- bplapply(crc01_files, process_reports2, BPPARAM = param)
 
+## Align the per-location matrices on the union of windows, then bind cells.
+all_regions <- sort(Reduce(union, lapply(all_data, \(x) rownames(x$i_total))))
+align_rows <- function(m) {
+  out <- matrix(NA_real_, length(all_regions), ncol(m),
+                dimnames = list(all_regions, colnames(m)))
+  out[rownames(m), ] <- m
+  out
+}
+sub_i_total <- do.call(cbind, lapply(all_data, \(x) align_rows(x$i_total)))
+sub_meth <- do.call(cbind, lapply(all_data, \(x) align_rows(x$meth)))
 
-meta <- data.frame(
-  colname = colnames(i_total_mat),
-  patient = sub(regex_combo, "\\1", basename(cf_files))[
-    rep(seq_along(cf_files), sapply(all_data, \(x) ncol(x$i_total)))],
-  subloc = sub(regex_combo, "\\2", basename(cf_files))[
-    rep(seq_along(cf_files), sapply(all_data, \(x) ncol(x$i_total)))],
-  cell_meth = unlist(lapply(all_data, \(x) x$cell_meth), recursive = FALSE)
+## One row of `groups` per cell, in the same order as the matrix columns.
+ncell <- sapply(all_data, \(x) ncol(x$i_total))
+groups <- data.frame(
+  subloc = rep(sub(regex_combo, "\\2", basename(crc01_files)), ncell),
+  patient = "CRC01"
 )
-meta$loc <- substr(meta$subloc, 1, 2)
-meta$loc <- relevel(factor(meta$loc), ref = "NC")
-meta <- meta[order(as.integer(meta$loc), meta$subloc, meta$patient), ]
-i_total_mat <- i_total_mat[, meta$colname]
-meths <- meths[, meta$colname]
-
-groups <- unique(meta[c("subloc", "patient")])
-groups <- groups[
-  order(substr(groups$subloc, 1, 2), groups$subloc, groups$patient),
-]
-sub_i_total <- do.call(cbind, lapply(seq_len(nrow(groups)), \(i) {
-  cols <- meta$colname[
-    meta$patient == groups$patient[i] & meta$subloc == groups$subloc[i]
-  ]
-  rowMeans(i_total_mat[, cols, drop = FALSE], na.rm = TRUE)
-}))
-colnames(sub_i_total) <- paste(groups$subloc, groups$patient, sep = "_")
-
-sub_meth <- do.call(cbind, lapply(seq_len(nrow(groups)), \(i) {
-  cols <- meta$colname[
-    meta$patient == groups$patient[i] & meta$subloc == groups$subloc[i]
-  ]
-  rowMeans(meths[, cols, drop = FALSE], na.rm = TRUE)
-}))
-colnames(sub_meth) <- paste(groups$subloc, groups$patient, sep = "_")
+groups$loc <- relevel(factor(substr(groups$subloc, 1, 2)), ref = "NC")
+ord <- order(groups$loc, groups$subloc)
+groups <- groups[ord, ]
+sub_i_total <- sub_i_total[, ord]
+sub_meth <- sub_meth[, ord]
 ```
 
-So these data group entropies/i_total from different biopsy:patient pairs
+Each matrix column is one CRC01 cell, labelled by its biopsy location.
 
 
 ```{r}
@@ -586,28 +550,30 @@ sub_meth <- sub_meth[!rows_too_sparse, , drop = FALSE]
 
 
 ```{r, fig.width = 5, fig.height = 5}
-nc_cols <- grep("^NC_", colnames(sub_i_total), value = TRUE)
-if (length(nc_cols) > 0) {
-  pick <- nc_cols[1]
-  nc_df <- data.frame(y = sub_i_total[, pick], x = sub_meth[, pick])
-  nc_df <- na.omit(nc_df)
+nc_idx <- which(substr(groups$subloc, 1, 2) == "NC")
+if (length(nc_idx) > 0) {
+  nc_df <- na.omit(data.frame(
+    x = as.vector(sub_meth[, nc_idx]),
+    y = as.vector(sub_i_total[, nc_idx])
+  ))
   if (nrow(nc_df) > 0) {
-    sampled_data <- if (nrow(nc_df) > 5000) nc_df[sample(nrow(nc_df), 5000), ] else nc_df
+    sampled_data <- if (nrow(nc_df) > 5000)
+      nc_df[sample(nrow(nc_df), 5000), ] else nc_df
     print(
       ggplot(sampled_data, aes(x = x, y = y)) +
         geom_point(alpha = 0.6, size = 0.6) +
         labs(
-          title = paste("Adjacent normal in", sub("^NC_", "", pick)),
+          title = "CRC01 adjacent-normal cells",
           x = "average methylation",
           y = expression(i[total])
         ) +
         theme_ng()
     )
   } else {
-    message("no finite NC rows in ", pick, "; skipping NC scatter")
+    message("no finite CRC01 NC values; skipping NC scatter")
   }
 } else {
-  message("no NC columns in sub_i_total; skipping NC scatter")
+  message("no CRC01 NC cells; skipping NC scatter")
 }
 ```
 
@@ -727,7 +693,7 @@ de$pt_vs_nc <- diff_entropy_test(
   sub_i_total = sub_i_total,
   sub_meth = sub_meth,
   groups = groups,
-  formula = "i_total ~ meth + I(meth^2) + loc + patient",
+  formula = "i_total ~ meth + I(meth^2) + loc",
   loc_levels = c("PT","NC"),
   ref_level = "NC",
   contrast = "locPT",
@@ -765,8 +731,7 @@ if (nrow(top_entropy_cc) >= 2) {
   row.hc <- hclust(dist(top_entropy_cc), method = "ward.D2")
 
   column_ha <- HeatmapAnnotation(
-    location = substr(groups$subloc, 1, 2),
-    patient = groups$patient
+    location = substr(groups$subloc, 1, 2)
   )
 
   row_ann_df <- data.frame(
@@ -783,6 +748,7 @@ if (nrow(top_entropy_cc) >= 2) {
 
   draw(Heatmap(top_entropy_cc,
     name = "i_total",
+    col = score_heat_ramp("wc", range(top_entropy_cc, na.rm = TRUE)),
     top_annotation = column_ha,
     right_annotation = row_ha,
     show_row_names = FALSE,
@@ -810,7 +776,7 @@ de$ln_vs_pt <- diff_entropy_test(
   sub_i_total = sub_i_total,
   sub_meth = sub_meth,
   groups = groups,
-  formula = "i_total ~ meth + I(meth^2) + loc + patient",
+  formula = "i_total ~ meth + I(meth^2) + loc",
   loc_levels = c("PT","LN"),
   ref_level = "PT",
   contrast = "locLN",
@@ -831,7 +797,7 @@ de$ln_vs_nc <- diff_entropy_test(
   sub_i_total = sub_i_total,
   sub_meth = sub_meth,
   groups = groups,
-  formula = "i_total ~ meth + I(meth^2) + loc + patient",
+  formula = "i_total ~ meth + I(meth^2) + loc",
   loc_levels = c("NC","LN"),
   ref_level = "NC",
   contrast = "locLN",
@@ -851,7 +817,7 @@ de$ml_vs_ln <- diff_entropy_test(
   sub_i_total = sub_i_total,
   sub_meth = sub_meth,
   groups = groups,
-  formula = "i_total ~ meth + I(meth^2) + loc + patient",
+  formula = "i_total ~ meth + I(meth^2) + loc",
   loc_levels = c("ML","LN"),
   ref_level = "LN",
   contrast = "locML",
@@ -872,7 +838,7 @@ de$ml_vs_nc <- diff_entropy_test(
   sub_i_total = sub_i_total,
   sub_meth = sub_meth,
   groups = groups,
-  formula = "i_total ~ meth + I(meth^2) + loc + patient",
+  formula = "i_total ~ meth + I(meth^2) + loc",
   loc_levels = c("ML","NC"),
   ref_level = "NC",
   contrast = "locML",
@@ -892,7 +858,7 @@ de$mp_vs_ml <- diff_entropy_test(
   sub_i_total = sub_i_total,
   sub_meth = sub_meth,
   groups = groups,
-  formula = "i_total ~ meth + I(meth^2) + loc + patient",
+  formula = "i_total ~ meth + I(meth^2) + loc",
   loc_levels = c("MP","ML"),
   ref_level = "ML",
   contrast = "locMP",
@@ -912,7 +878,7 @@ de$mp_vs_nc <- diff_entropy_test(
   sub_i_total = sub_i_total,
   sub_meth = sub_meth,
   groups = groups,
-  formula = "i_total ~ meth + I(meth^2) + loc + patient",
+  formula = "i_total ~ meth + I(meth^2) + loc",
   loc_levels = c("MP","NC"),
   ref_level = "NC",
   contrast = "locMP",

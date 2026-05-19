@@ -84,9 +84,8 @@ Two complementary feature spaces are compared for cell embedding:
 
 amet exports `i_total` (within-cell mutual information across CpG lags), the
 methylation-normalized score `i_norm` (NA outside methylation range
-[0.1, 0.9)), and methylation. `i_norm` is the headline embedding input. Cells
-are also embedded with the residualised i_total assay `i_total_resid` and
-methylation.
+[0.1, 0.9)), and methylation. `i_norm` is the headline embedding input; cells
+are embedded with `i_norm` and methylation.
 
 ```{r constants}
 loc_levels <- c("NC", "PT", "LN", "ML", "MP", "MO")
@@ -152,7 +151,6 @@ plot_pair <- function(coords, sce_obj, title_prefix) {
 
 assay_map <- c(
   "i_norm" = "i_norm",
-  "i_total_resid" = "i_total_resid",
   "meth" = "methylation"
 )
 ```
@@ -214,12 +212,6 @@ saveRDS(list(col_data = as.data.frame(colData(windows_sce)),
 ### i_norm
 if (!is.null(win_embeds[["i_norm"]])) print(plot_pair(win_embeds[["i_norm"]]$umap, windows_sce[, win_embeds[["i_norm"]]$kept_cols], "i_norm (windows)"))
 ```
-
-```{r win_loc_adjS, fig.width = ng_fig_size(2, 1)$w, fig.height = ng_fig_size(2, 1)$h}
-### i_total_resid
-if (!is.null(win_embeds[["i_total_resid"]])) print(plot_pair(win_embeds[["i_total_resid"]]$umap, windows_sce[, win_embeds[["i_total_resid"]]$kept_cols], "i_total_resid (windows)"))
-```
-
 
 ```{r win_loc_meth, fig.width = ng_fig_size(2, 1)$w, fig.height = ng_fig_size(2, 1)$h}
 ### methylation
@@ -503,7 +495,6 @@ cell_df <- data.frame(
   location = colData(windows_sce)$location,
   patient = colData(windows_sce)$patient,
   mean_i_norm = colMeans(assay(windows_sce, "i_norm"), na.rm = TRUE),
-  mean_i_total_resid = colMeans(assay(windows_sce, "i_total_resid"), na.rm = TRUE),
   mean_meth = colMeans(assay(windows_sce, "meth"), na.rm = TRUE)
 )
 ```
@@ -514,10 +505,10 @@ write.csv(cell_df, file.path(params$out_dir, "crc_per_cell_summary.csv"),
 ```
 
 ```{r violins, fig.width = ng_fig_size(6, 1)$w, fig.height = ng_fig_size(6, 3)$h}
-cell_long <- pivot_longer(cell_df, c("mean_i_norm", "mean_i_total_resid", "mean_meth"),
+cell_long <- pivot_longer(cell_df, c("mean_i_norm", "mean_meth"),
                           names_to = "metric", values_to = "value")
 cell_long$metric <- factor(cell_long$metric,
-                           levels = c("mean_i_norm", "mean_i_total_resid", "mean_meth"))
+                           levels = c("mean_i_norm", "mean_meth"))
 
 ggplot(cell_long, aes(x = location, y = value, fill = location)) +
   geom_violin(trim = FALSE, scale = "width", alpha = 0.7) +
@@ -536,18 +527,6 @@ ggplot(cell_df, aes(x = mean_meth, y = mean_i_norm, color = location)) +
   scale_color_manual(values = crc_location_pal) +
   facet_wrap(~ patient, nrow = 1) +
   labs(x = "cell mean methylation", y = expression("cell mean " * i[norm])) +
-  guides(x = guide_x_nolap(),
-         color = guide_legend(override.aes = list(size = 2.5, alpha = 1))) +
-  theme_ng()
-```
-
-```{r scatter_adjS_meth, fig.width = ng_fig_size(6, 1)$w, fig.height = ng_fig_size(6, 1)$h}
-ggplot(cell_df, aes(x = mean_meth, y = mean_i_total_resid, color = location)) +
-  geom_point(size = 0.5, alpha = 0.6) +
-  geom_smooth(aes(group = location), method = "lm", se = FALSE, linewidth = 0.5) +
-  scale_color_manual(values = crc_location_pal) +
-  facet_wrap(~ patient, nrow = 1) +
-  labs(x = "cell mean methylation", y = "cell mean i_total_resid") +
   guides(x = guide_x_nolap(),
          color = guide_legend(override.aes = list(size = 2.5, alpha = 1))) +
   theme_ng()

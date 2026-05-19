@@ -1,17 +1,21 @@
 ## Authors: Atreya Choudhury, Izaskun Mallona
 ## Upstream: https://github.com/imallona/yamet/blob/main/workflow/rules/src/diff_testing.R
 
-#' Differential entropy testing with flexible formula and locations.
+#' Differential entropy testing with a caller-supplied formula.
 #'
-#' The model fits i_total against meth + I(meth^2) + loc + patient per window
-#' using rowwise lm and limma::squeezeVar moderation. The 'i_total' / 'meth'
-#' column names are kept internally so the formula text passed by callers
-#' stays unchanged.
+#' Per window, fits a rowwise lm of the score (named i_total internally)
+#' against meth + I(meth^2) + loc, then moderates with limma::squeezeVar.
+#' Each column of sub_i_total / sub_meth is one observation and `groups`
+#' carries the matching covariates. The CRC report runs this per single cell
+#' within patient CRC01, so loc is a within-patient contrast and the model
+#' has no patient term. The 'i_total' / 'meth' names are kept internally so
+#' the formula text passed by callers stays unchanged.
 #'
-#' @param sub_i_total matrix of per-cell i_total values (rows = regions, cols = cells)
-#' @param sub_meth   matrix of per-cell methylation values (same dims)
-#' @param groups      data.frame with columns: subloc, patient (length = ncol)
-#' @param formula     model formula (string or formula)
+#' @param sub_i_total matrix of i_total values (rows = regions, cols = observations)
+#' @param sub_meth   matrix of methylation values (same dims)
+#' @param groups      data.frame with columns subloc, patient; one row per column
+#' @param formula     model formula (string or formula); loc is derived from
+#'                    substr(groups$subloc, 1, 2)
 #' @param loc_levels  character vector of two location codes to compare
 #' @param ref_level   reference level for loc factor
 #' @param contrast    coefficient name to extract
@@ -21,7 +25,7 @@
 #'
 #' @return list with coefs_df, top_entropy, top_meth
 diff_entropy_test <- function(sub_i_total, sub_meth, groups,
-                              formula = "i_total ~ meth + I(meth^2) + loc + patient",
+                              formula = "i_total ~ meth + I(meth^2) + loc",
                               loc_levels = c("PT","NC"),
                               ref_level = "NC",
                               contrast = "locPT",

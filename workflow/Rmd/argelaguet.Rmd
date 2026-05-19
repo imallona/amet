@@ -582,8 +582,7 @@ plot_driver_scatter(driver_df,
 Rows = lineage (clustered). Columns = annotation. Row bars show lineage class.
 
 ```{r heatmap_helpers}
-make_heatmap <- function(df, value_col, title,
-                          palette = c("navy", "white", "firebrick")) {
+make_heatmap <- function(df, value_col, title, family = "wc") {
   wide <- df %>%
     select(lineage, annotation, lineage_class,
            value = all_of(value_col)) %>%
@@ -627,7 +626,7 @@ make_heatmap <- function(df, value_col, title,
     )
   )
 
-  col_fun <- colorRamp2(breaks, palette)
+  col_fun <- score_heat_ramp(family, breaks[c(1, 3)])
 
   Heatmap(mat,
           name = title,
@@ -652,7 +651,7 @@ heat_df_i_norm <- i_norm_long %>%
   summarise(median_i_norm = median(i_norm, na.rm = TRUE), .groups = "drop")
 
 make_heatmap(heat_df_i_norm, "median_i_norm", "median i_norm",
-             palette = c("navy", "white", "firebrick"))
+             family = "wc")
 ```
 
 ## jsd_norm
@@ -663,7 +662,7 @@ heat_df_jsd_norm <- jsd_norm_long %>%
   summarise(median_jsd_norm = median(median_jsd_norm, na.rm = TRUE), .groups = "drop")
 
 make_heatmap(heat_df_jsd_norm, "median_jsd_norm", "median jsd_norm",
-             palette = c("navy", "white", "firebrick"))
+             family = "ac")
 ```
 
 # Cell-level UMAP {.tabset .tabset-pills}

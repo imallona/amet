@@ -55,8 +55,8 @@ plot_driver_scatter <- function(driver_df,
                   ggplot2::aes(x = jsd_norm_sd, y = i_norm_sd,
                                color = driver, shape = driver,
                                label = annotation)) +
-    ggplot2::geom_point(size = 3) +
-    ggrepel::geom_text_repel(size = 3, max.overlaps = Inf,
+    ggplot2::geom_point(size = 1.2) +
+    ggrepel::geom_text_repel(size = 2.2, max.overlaps = Inf,
                              box.padding = 0.5, point.padding = 0.2,
                              min.segment.length = 0, force = 2,
                              segment.size = 0.2, segment.alpha = 0.5) +

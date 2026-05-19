@@ -447,8 +447,7 @@ cluster_rows_na_safe <- function(m) {
   hclust(dist(m))
 }
 
-make_heatmap <- function(df, value_col, title,
-                          palette = c("navy", "white", "firebrick")) {
+make_heatmap <- function(df, value_col, title, family = "wc") {
   ## wide matrix: rows = sub_type, cols = annotation
   wide <- df %>%
     select(sub_type, annotation, cell_class, major_type,
@@ -474,12 +473,7 @@ make_heatmap <- function(df, value_col, title,
     )
   )
 
-  col_fun <- colorRamp2(
-    c(min(mat, na.rm = TRUE),
-      mean(range(mat, na.rm = TRUE)),
-      max(mat, na.rm = TRUE)),
-    palette
-  )
+  col_fun <- score_heat_ramp(family, range(mat, na.rm = TRUE))
 
   Heatmap(mat,
           name = title,
@@ -504,7 +498,7 @@ heat_df_i_norm <- i_norm_long %>%
   summarise(median_i_norm = median(i_norm, na.rm = TRUE), .groups = "drop")
 
 make_heatmap(heat_df_i_norm, "median_i_norm", "median i_norm",
-             palette = c("navy", "white", "firebrick"))
+             family = "wc")
 ```
 
 ## jsd_norm
@@ -515,7 +509,7 @@ heat_df_jsd_norm <- jsd_norm_medians %>%
   summarise(median_jsd_norm = median(median_jsd_norm, na.rm = TRUE), .groups = "drop")
 
 make_heatmap(heat_df_jsd_norm, "median_jsd_norm", "median jsd_norm",
-             palette = c("navy", "white", "firebrick"))
+             family = "ac")
 ```
 
 <!-- Dropped: per-locus entropy distributions per group. Per-feature jsd (above) is the analog. -->

@@ -20,7 +20,7 @@ EMANUEL_PARAMS = op.join(REPO_ROOT, "workflow", "resources",
 ## Representative output of the generator; the first parameter-grid row is
 ## 50 cells x 50 CpGs, rand mode, low coverage, lmr transition matrix.
 EMANUEL_SIM_FLAG = op.join(EMANUEL_SIM_DATA,
-                           "sim_cell_1_50_50_rand_low_lmr.tsv")
+                           "sim_cell_1_50_50_rand_low_lmrCons.tsv")
 
 
 rule generate_emanuel_sim_data:

@@ -49,7 +49,7 @@ cf[, coverage := factor(coverage,
    levels = intersect(c("low", "lowReal", "real", "medium", "high", "complete"),
                       unique(coverage)))]
 cf[, type := factor(type)]
-cf[, tr := factor(tr, levels = intersect(c("lmr", "imrCons", "imrRand", "hmr"),
+cf[, tr := factor(tr, levels = intersect(c("lmrRand", "lmrCons", "imrCons", "imrRand", "hmrRand", "hmrCons"),
                                          unique(tr)))]
 
 facet <- facet_grid(ncpgs ~ coverage,

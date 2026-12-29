@@ -158,14 +158,17 @@ read_combo_cf <- function(fp) {
     message("[load_amet] skipping near-empty cell_feature file: ", fn)
     return(NULL)
   }
-  dt <- tryCatch(fread(fp, select = c("cell_id", "mean_meth", "i_total")),
+  dt <- tryCatch(fread(fp, select = c("cell_id", "mean_meth", "i_total", "i_norm")),
                  error = function(e) {
                    message("[load_amet] failed to read ", fn, ": ", conditionMessage(e))
                    NULL
                  })
   if (is.null(dt) || nrow(dt) == 0L) return(NULL)
+  ## i_norm is amet's methylation-normalized within-cell score, NA outside
+  ## the [0.1, 0.9) methylation range; averaged per cell over its features.
   agg <- dt[, .(mean_meth = mean(mean_meth, na.rm = TRUE),
-                i_total = mean(i_total, na.rm = TRUE)),
+                i_total = mean(i_total, na.rm = TRUE),
+                i_norm = mean(i_norm, na.rm = TRUE)),
             by = cell_id]
   agg[, annotation := get_annotation(bx)]
   agg[, region := get_region(bx)]
@@ -208,27 +211,28 @@ feat_cf[meta_grp_dt, on = .(region, sub_type),
 ```
 
 
-# Within-cell i_total {.tabset .tabset-pills}
+# Within-cell i_norm {.tabset .tabset-pills}
 
 Per-cell within-cell mutual-information score from amet's per-cell-per-feature
-output (`i_total`).
+output. amet emits `i_norm` directly, NA outside the [0.1, 0.9) methylation
+range.
 
 ```{r import_i_total}
-i_total_long <- as.data.frame(feat_cf)
-i_total_long$avg_meth <- i_total_long$mean_meth
-i_total_long <- harmonize_levels(i_total_long)
-head(i_total_long)
+i_norm_long <- as.data.frame(feat_cf)
+i_norm_long$avg_meth <- i_norm_long$mean_meth
+i_norm_long <- harmonize_levels(i_norm_long)
+head(i_norm_long)
 ```
 
-## i_total vs methylation
+## i_norm vs methylation
 
 ```{r scatter_i_total, fig.width = 10, fig.height = 15}
-ggplot(i_total_long %>% filter(!is.na(cell_class)),
-       aes(x = avg_meth, y = i_total, color = major_type)) +
+ggplot(i_norm_long %>% filter(!is.na(cell_class)),
+       aes(x = avg_meth, y = i_norm, color = major_type)) +
   geom_point(size = 0.4, alpha = 0.15) +
   scale_color_manual(values = ecker_major_type_pal, na.value = "grey70") +
   facet_grid(annotation ~ cell_class) +
-  labs(x = "average methylation", y = expression(i[total]), color = "cell type") +
+  labs(x = "average methylation", y = expression(i[norm]), color = "cell type") +
   guides(color = guide_legend(override.aes = list(size = 2.5, alpha = 1))) +
   theme_ng()
 ```
@@ -236,91 +240,93 @@ ggplot(i_total_long %>% filter(!is.na(cell_class)),
 ## Distributions
 
 ```{r violin_i_total, fig.width = 10, fig.height = 15}
-ggplot(i_total_long %>% filter(!is.na(cell_class)),
-       aes(x = major_type, y = i_total, fill = major_type)) +
+ggplot(i_norm_long %>% filter(!is.na(cell_class)),
+       aes(x = major_type, y = i_norm, fill = major_type)) +
   geom_violin(alpha = 0.5, draw_quantiles = 0.5) +
   scale_fill_manual(values = ecker_major_type_pal) +
   facet_grid(annotation ~ cell_class, scales = "free_y") +
-  labs(y = expression(i[total]), fill = "cell type") +
+  labs(y = expression(i[norm]), fill = "cell type") +
   theme_ng() +
   theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
 ```
 
 ```{r ridges_i_total, fig.width = 10, fig.height = 15}
-ggplot(i_total_long %>% filter(!is.na(cell_class)),
-       aes(x = i_total, y = major_type, fill = major_type)) +
+ggplot(i_norm_long %>% filter(!is.na(cell_class)),
+       aes(x = i_norm, y = major_type, fill = major_type)) +
   geom_density_ridges(alpha = 0.6, scale = 0.85) +
   scale_fill_manual(values = ecker_major_type_pal) +
   facet_grid(annotation ~ cell_class, scales = "free") +
-  labs(x = expression(i[total])) +
+  labs(x = expression(i[norm])) +
   theme_ng() +
   theme(legend.position = "none")
 ```
 
 
-# Across-cell jsd medians {.tabset .tabset-pills}
+# Across-cell jsd_norm medians {.tabset .tabset-pills}
 
-Per-feature jsd from amet's feature TSV (`jsd`, the multi-distribution
-Jensen-Shannon divergence across cells in a group).
+Per-feature `jsd_norm` from amet's feature TSV (NA outside the [0.1, 0.9)
+methylation range), then aggregated.
 
 ```{r import_jsd}
-## Aggregate amet's per-feature jsd to one median per (annotation,
-## region, sub_type) so the downstream group_medians join doesn't explode.
-jsd_medians <- as.data.frame(
-  as.data.table(feat_fe)[
-    , .(median_jsd = median(jsd, na.rm = TRUE),
+## amet's feature TSV already carries jsd_norm; aggregate to one median per
+## (annotation, region, sub_type) so the downstream group_medians join
+## doesn't explode.
+feat_fe_norm <- as.data.table(feat_fe)
+jsd_norm_medians <- as.data.frame(
+  feat_fe_norm[
+    , .(median_jsd_norm = median(jsd_norm, na.rm = TRUE),
         median_avg_meth = median(mean_meth_mean, na.rm = TRUE)),
     by = .(annotation, region, sub_type)
   ]
 )
-jsd_medians <- harmonize_levels(jsd_medians)
-jsd_medians <- jsd_medians %>%
+jsd_norm_medians <- harmonize_levels(jsd_norm_medians)
+jsd_norm_medians <- jsd_norm_medians %>%
   left_join(meta_grp %>% select(region, sub_type, cell_class, major_type),
             by = c("region", "sub_type"))
-head(jsd_medians)
+head(jsd_norm_medians)
 ```
 
-## Median jsd vs methylation
+## Median jsd_norm vs methylation
 
 ```{r scatter_jsd, fig.width = 10, fig.height = 15}
-ggplot(jsd_medians %>% filter(!is.na(cell_class)),
-       aes(x = median_avg_meth, y = median_jsd, color = major_type)) +
+ggplot(jsd_norm_medians %>% filter(!is.na(cell_class)),
+       aes(x = median_avg_meth, y = median_jsd_norm, color = major_type)) +
   geom_point(size = 2, alpha = 0.8) +
   scale_color_manual(values = ecker_major_type_pal, na.value = "grey70") +
   facet_grid(annotation ~ cell_class) +
-  labs(x = "median avg. methylation", y = "median jsd", color = "cell type") +
+  labs(x = "median avg. methylation", y = "median jsd_norm", color = "cell type") +
   guides(color = guide_legend(override.aes = list(size = 3))) +
   theme_ng()
 ```
 
 # Assembly
 
-i_total is per-cell-per-feature. jsd is per-feature per-group.
+i_norm is per-cell-per-feature. jsd_norm is per-feature per-group.
 
 ```{r str_check}
-str(i_total_long)
-str(jsd_medians)
+str(i_norm_long)
+str(jsd_norm_medians)
 ```
 
 ```{r save_rds}
 saveRDS(
-  list(i_total_long = i_total_long,
-       jsd_medians = jsd_medians),
+  list(i_norm_long = i_norm_long,
+       jsd_norm_medians = jsd_norm_medians),
   file = "ecker_entropy.rds"
 )
 ```
 
-Aggregate per-cell i_total to per-group medians so it is comparable to jsd.
+Aggregate per-cell i_norm to per-group medians so it is comparable to jsd_norm.
 
 ```{r group_medians}
-i_total_grp <- i_total_long %>%
+i_norm_grp <- i_norm_long %>%
   group_by(annotation, region, sub_type) %>%
-  summarise(median_i_total = median(i_total, na.rm = TRUE),
+  summarise(median_i_norm = median(i_norm, na.rm = TRUE),
             median_meth = median(avg_meth, na.rm = TRUE),
             .groups = "drop")
 
-all_grp <- i_total_grp %>%
-  left_join(jsd_medians %>% select(annotation, region, sub_type, median_jsd),
+all_grp <- i_norm_grp %>%
+  left_join(jsd_norm_medians %>% select(annotation, region, sub_type, median_jsd_norm),
             by = c("annotation", "region", "sub_type"))
 
 head(all_grp)
@@ -343,19 +349,19 @@ saveRDS(
 
 cat("all_grp_meta rows:", nrow(all_grp_meta), "\n")
 cat("cell_class non-NA:", sum(!is.na(all_grp_meta$cell_class)), "\n")
-cat("median_jsd non-NA:", sum(!is.na(all_grp_meta$median_jsd)), "\n")
+cat("median_jsd_norm non-NA:", sum(!is.na(all_grp_meta$median_jsd_norm)), "\n")
 ```
 
-## i_total vs jsd
+## i_norm vs jsd_norm
 
 ```{r i_total_vs_jsd, fig.width = 13, fig.height = 4}
 df_cmp <- all_grp_meta %>% filter(!is.na(cell_class))
 if (nrow(df_cmp) > 0) {
-  ggplot(df_cmp, aes(x = median_jsd, y = median_i_total, color = annotation)) +
+  ggplot(df_cmp, aes(x = median_jsd_norm, y = median_i_norm, color = annotation)) +
     geom_point(size = 1.5, alpha = 0.8) +
     scale_color_manual(values = ecker_annotation_pal) +
     facet_grid(. ~ cell_class) +
-    labs(x = "median jsd", y = expression("median " * i[total]),
+    labs(x = "median jsd_norm", y = expression("median " * i[norm]),
          color = "annotation") +
     guides(color = guide_legend(override.aes = list(size = 3))) +
     theme_ng()
@@ -383,22 +389,22 @@ var_class <- all_grp_meta %>%
   filter(!is.na(cell_class)) %>%
   group_by(annotation, cell_class) %>%
   summarise(
-    i_total_sd = sd(median_i_total, na.rm = TRUE),
-    jsd_sd = sd(median_jsd, na.rm = TRUE),
-    i_total_range = safe_range(median_i_total),
-    jsd_range = safe_range(median_jsd),
+    i_norm_sd = sd(median_i_norm, na.rm = TRUE),
+    jsd_norm_sd = sd(median_jsd_norm, na.rm = TRUE),
+    i_norm_range = safe_range(median_i_norm),
+    jsd_norm_range = safe_range(median_jsd_norm),
     .groups = "drop"
   )
 
-if (nrow(var_class) > 0 && any(!is.na(var_class$jsd_sd))) {
-  ggplot(var_class, aes(x = jsd_sd, y = i_total_sd,
+if (nrow(var_class) > 0 && any(!is.na(var_class$jsd_norm_sd))) {
+  ggplot(var_class, aes(x = jsd_norm_sd, y = i_norm_sd,
                          color = annotation, label = annotation)) +
     geom_point(size = 3) +
     geom_text_repel(size = 3) +
     scale_color_manual(values = ecker_annotation_pal) +
     facet_grid(. ~ cell_class) +
-    labs(x = "SD of jsd across cell sub-types",
-         y = expression("SD of " * i[total] * " across cell sub-types")) +
+    labs(x = "SD of jsd_norm across cell sub-types",
+         y = expression("SD of " * i[norm] * " across cell sub-types")) +
     theme_ng()
 } else {
   message("No variation data available")
@@ -407,11 +413,11 @@ if (nrow(var_class) > 0 && any(!is.na(var_class$jsd_sd))) {
 
 # Driver categorization
 
-For each annotation we compute the SD of group-level median jsd (across-cell
-heterogeneity) and median i_total (within-cell heterogeneity) across all
-(region, sub_type) groups. If one SD is at least 1.5x the other, that
-component dominates. Annotations where both SDs fall below the 30th percentile
-are labelled "neither".
+For each annotation we compute the SD of group-level median jsd_norm
+(across-cell heterogeneity) and median i_norm (within-cell heterogeneity)
+across all (region, sub_type) groups. If one SD is at least 1.5x the other,
+that component dominates. Annotations where both SDs fall below the 30th
+percentile are labelled "neither".
 
 ```{r drivers, fig.width = 5, fig.height = 5}
 driver_df <- categorize_drivers(all_grp_meta, "cell_class")
@@ -420,8 +426,8 @@ cat("Driver table:\n")
 print(table(driver_df$driver))
 
 plot_driver_scatter(driver_df,
-                    x_label = "SD of jsd across cell class groups",
-                    y_label = expression("SD of " * i[total] * " across cell class groups"))
+                    x_label = "SD of jsd_norm across cell class groups",
+                    y_label = expression("SD of " * i[norm] * " across cell class groups"))
 ```
 
 # Heatmaps of median entropy per group {.tabset .tabset-pills}
@@ -429,8 +435,19 @@ plot_driver_scatter(driver_df,
 Rows = sub-type (clustered). Columns = annotation. Row annotation bars show cell class and major type.
 
 ```{r heatmap_helpers}
-make_heatmap <- function(df, value_col, title,
-                          palette = c("navy", "white", "firebrick")) {
+## ComplexHeatmap clusters rows within each row_split slice with hclust, which
+## errors on NA/NaN/Inf distances. jsd matrices have sub-types with no value
+## for some annotations. Impute non-finite cells to the slice mean (0 if the
+## slice has no finite value) for clustering only; the displayed matrix keeps
+## its NAs.
+cluster_rows_na_safe <- function(m) {
+  finite_vals <- m[is.finite(m)]
+  fill <- if (length(finite_vals) > 0) mean(finite_vals) else 0
+  m[!is.finite(m)] <- fill
+  hclust(dist(m))
+}
+
+make_heatmap <- function(df, value_col, title, family = "wc") {
   ## wide matrix: rows = sub_type, cols = annotation
   wide <- df %>%
     select(sub_type, annotation, cell_class, major_type,
@@ -456,18 +473,13 @@ make_heatmap <- function(df, value_col, title,
     )
   )
 
-  col_fun <- colorRamp2(
-    c(min(mat, na.rm = TRUE),
-      mean(range(mat, na.rm = TRUE)),
-      max(mat, na.rm = TRUE)),
-    palette
-  )
+  col_fun <- score_heat_ramp(family, range(mat, na.rm = TRUE))
 
   Heatmap(mat,
           name = title,
           col = col_fun,
           row_split = wide$cell_class,
-          cluster_rows = TRUE,
+          cluster_rows = cluster_rows_na_safe,
           cluster_columns = FALSE,
           show_row_names = TRUE,
           show_column_names = TRUE,
@@ -478,26 +490,26 @@ make_heatmap <- function(df, value_col, title,
 }
 ```
 
-## i_total
+## i_norm
 
 ```{r heatmap_i_total, fig.width = 10, fig.height = 8}
-heat_df_i_total <- i_total_long %>%
+heat_df_i_norm <- i_norm_long %>%
   group_by(annotation, region, sub_type, cell_class, major_type) %>%
-  summarise(median_i_total = median(i_total, na.rm = TRUE), .groups = "drop")
+  summarise(median_i_norm = median(i_norm, na.rm = TRUE), .groups = "drop")
 
-make_heatmap(heat_df_i_total, "median_i_total", "median i_total",
-             palette = c("navy", "white", "firebrick"))
+make_heatmap(heat_df_i_norm, "median_i_norm", "median i_norm",
+             family = "wc")
 ```
 
-## jsd
+## jsd_norm
 
 ```{r heatmap_jsd, fig.width = 10, fig.height = 8}
-heat_df_jsd <- jsd_medians %>%
+heat_df_jsd_norm <- jsd_norm_medians %>%
   group_by(annotation, region, sub_type, cell_class, major_type) %>%
-  summarise(median_jsd = median(median_jsd, na.rm = TRUE), .groups = "drop")
+  summarise(median_jsd_norm = median(median_jsd_norm, na.rm = TRUE), .groups = "drop")
 
-make_heatmap(heat_df_jsd, "median_jsd", "median jsd",
-             palette = c("navy", "white", "firebrick"))
+make_heatmap(heat_df_jsd_norm, "median_jsd_norm", "median jsd_norm",
+             family = "ac")
 ```
 
 <!-- Dropped: per-locus entropy distributions per group. Per-feature jsd (above) is the analog. -->
@@ -525,18 +537,19 @@ plot_umap_class <- function(df, title, subtitle = NULL) {
 }
 ```
 
-## Cell-level: i_total across annotations
+## Cell-level: i_norm across annotations
 
 ```{r cell_umap_load}
 ## Build a wide cells x annotation matrix from amet's per-cell-per-feature
-## i_total.
-cells_i_total_long <- as.data.frame(feat_cf)[, c("cell_id", "region",
-                                                  "sub_type", "annotation",
-                                                  "i_total")] %>%
-  rename(value = i_total) %>%
+## i_norm (NA outside the [0.1, 0.9) methylation range).
+cells_i_norm_src <- as.data.frame(feat_cf)
+cells_i_norm_long <- cells_i_norm_src[, c("cell_id", "region",
+                                            "sub_type", "annotation",
+                                            "i_norm")] %>%
+  rename(value = i_norm) %>%
   group_by(cell_id, region, sub_type, annotation) %>%
   summarise(value = mean(value, na.rm = TRUE), .groups = "drop")
-cells_i_total_long$annotation <- factor(cells_i_total_long$annotation,
+cells_i_norm_long$annotation <- factor(cells_i_norm_long$annotation,
                                          levels = names(ann_labels),
                                          labels = unname(ann_labels))
 
@@ -550,7 +563,7 @@ cells_meth_long$annotation <- factor(cells_meth_long$annotation,
                                       levels = names(ann_labels),
                                       labels = unname(ann_labels))
 
-cells_i_total_wide <- pivot_wider(cells_i_total_long,
+cells_i_norm_wide <- pivot_wider(cells_i_norm_long,
                                    id_cols = c(cell_id, region, sub_type),
                                    names_from = annotation,
                                    values_from = value) %>%
@@ -564,24 +577,24 @@ cells_meth_wide <- pivot_wider(cells_meth_long,
   left_join(meta_grp %>% select(region, sub_type, cell_class, major_type),
             by = c("region", "sub_type"))
 
-saveRDS(list(cells_i_total_wide = cells_i_total_wide,
+saveRDS(list(cells_i_norm_wide = cells_i_norm_wide,
              cells_meth_wide = cells_meth_wide),
         "ecker_cell_matrices.rds")
 
-cat("Cells (i_total):", nrow(cells_i_total_wide), "\n")
+cat("Cells (i_total):", nrow(cells_i_norm_wide), "\n")
 cat("Cell class breakdown:\n")
-print(table(cells_i_total_wide$cell_class, useNA = "always"))
+print(table(cells_i_norm_wide$cell_class, useNA = "always"))
 ```
 
 ```{r cell_umap_i_total, fig.width = 5, fig.height = 5}
 meta_cols_cell <- c("cell_id", "region", "sub_type", "cell_class", "major_type")
 
-umap_cell_i_total <- run_umap_wide(cells_i_total_wide, meta_cols_cell, n_neighbors = 15L)
-saveRDS(umap_cell_i_total, "ecker_umap_cell_i_total.rds")
+umap_cell_i_norm <- run_umap_wide(cells_i_norm_wide, meta_cols_cell, n_neighbors = 15L)
+saveRDS(umap_cell_i_norm, "ecker_umap_cell_i_norm.rds")
 
-plot_umap_class(umap_cell_i_total,
-                title = "Cell-level UMAP - i_total features",
-                subtitle = "per-cell i_total per annotation as feature vector")
+plot_umap_class(umap_cell_i_norm,
+                title = "Cell-level UMAP - i_norm features",
+                subtitle = "per-cell i_norm per annotation as feature vector")
 ```
 
 ## Cell-level: avg_meth across annotations
@@ -595,23 +608,23 @@ plot_umap_class(umap_cell_meth,
                 subtitle = "per-cell avg. methylation per annotation as feature vector")
 ```
 
-## Group-level: jsd across annotations
+## Group-level: jsd_norm across annotations
 
 ```{r group_umap_jsd, fig.width = 5, fig.height = 5}
 jsd_wide_grp <- all_grp_meta %>%
   filter(!is.na(cell_class)) %>%
-  select(region, sub_type, cell_class, major_type, annotation, median_jsd) %>%
-  pivot_wider(names_from = annotation, values_from = median_jsd)
+  select(region, sub_type, cell_class, major_type, annotation, median_jsd_norm) %>%
+  pivot_wider(names_from = annotation, values_from = median_jsd_norm)
 
-umap_grp_jsd <- run_umap_wide(jsd_wide_grp,
+umap_grp_jsd_norm <- run_umap_wide(jsd_wide_grp,
                               meta_cols = c("region", "sub_type",
                                             "cell_class", "major_type"),
                               n_neighbors = 5L)
-saveRDS(umap_grp_jsd, "ecker_umap_grp_jsd.rds")
+saveRDS(umap_grp_jsd_norm, "ecker_umap_grp_jsd_norm.rds")
 
-plot_umap_class(umap_grp_jsd,
-                title = "Group-level UMAP - jsd features",
-                subtitle = "median jsd per annotation as feature vector")
+plot_umap_class(umap_grp_jsd_norm,
+                title = "Group-level UMAP - jsd_norm features",
+                subtitle = "median jsd_norm per annotation as feature vector")
 ```
 
 ## Group-level: avg_meth across annotations

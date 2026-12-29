@@ -179,14 +179,16 @@ read_combo_cf <- function(fp) {
     message("[load_amet] skipping near-empty cell_feature file: ", fn)
     return(NULL)
   }
-  dt <- tryCatch(fread(fp, select = c("cell_id", "mean_meth", "i_total")),
+  dt <- tryCatch(fread(fp),
                  error = function(e) {
                    message("[load_amet] failed to read ", fn, ": ", conditionMessage(e))
                    NULL
                  })
   if (is.null(dt) || nrow(dt) == 0L) return(NULL)
+  ## i_norm comes directly from amet's cell_feature output; it is NA outside
+  ## the methylation band [0.1, 0.9).
   agg <- dt[, .(mean_meth = mean(mean_meth, na.rm = TRUE),
-                i_total = mean(i_total, na.rm = TRUE)),
+                i_norm = mean(i_norm, na.rm = TRUE)),
             by = cell_id]
   agg[, annotation := get_annotation(paste0(base, ".x"))]
   agg[, stage_san := get_stage(paste0(base, ".x"))]
@@ -230,76 +232,77 @@ feat_cf[meta_grp_dt, on = .(stage_san, lineage_san),
              lineage_class = i.lineage_class)]
 ```
 
-# i_total per cell {.tabset .tabset-pills}
+# i_norm per cell {.tabset .tabset-pills}
 
 Per-cell within-cell mutual information score from amet's per-cell-per-feature
-output (amet `i_total`).
+output, methylation-adjusted (amet `i_norm`).
 
 ```{r import_i_total}
-i_total_long <- as.data.frame(feat_cf)
-i_total_long$avg_meth <- i_total_long$mean_meth
-i_total_long <- harmonize_levels(i_total_long)
+i_norm_long <- as.data.frame(feat_cf)
+i_norm_long$avg_meth <- i_norm_long$mean_meth
+i_norm_long <- harmonize_levels(i_norm_long)
 ```
 
-## i_total vs methylation
+## i_norm vs methylation
 
 ```{r scatter_i_total, fig.width = ng_fig_size(5, 9)$w, fig.height = ng_fig_size(5, 9)$h}
-ggplot(i_total_long %>% filter(!is.na(lineage_class)),
-       aes(x = avg_meth, y = i_total, color = lineage_class)) +
+ggplot(i_norm_long %>% filter(!is.na(lineage_class)),
+       aes(x = avg_meth, y = i_norm, color = lineage_class)) +
   geom_point(size = 0.3, alpha = 0.15) +
   scale_color_manual(values = argelaguet_lineage_class_pal, na.value = "grey70") +
   facet_grid(annotation ~ stage) +
-  labs(x = "average methylation", y = expression(i[total]),
+  labs(x = "average methylation", y = expression(i[norm]),
        color = "lineage class") +
   guides(color = guide_legend(override.aes = list(size = 2.5, alpha = 1))) +
   theme_ng()
 ```
 
-## i_total distributions
+## i_norm distributions
 
 ```{r ridges_i_total, fig.width = ng_fig_size(4, 9)$w, fig.height = ng_fig_size(4, 9)$h}
-ggplot(i_total_long %>% filter(!is.na(lineage_class)),
-       aes(x = i_total, y = lineage, fill = lineage_class)) +
+ggplot(i_norm_long %>% filter(!is.na(lineage_class)),
+       aes(x = i_norm, y = lineage, fill = lineage_class)) +
   geom_density_ridges(alpha = 0.6, scale = 0.85) +
   scale_fill_manual(values = argelaguet_lineage_class_pal) +
   facet_grid(annotation ~ stage, scales = "free") +
-  labs(x = expression(i[total])) +
+  labs(x = expression(i[norm])) +
   theme_ng() +
   theme(legend.position = "none")
 ```
 
-# jsd per feature {.tabset .tabset-pills}
+# jsd_norm per feature {.tabset .tabset-pills}
 
 Per-feature multi-distribution Jensen-Shannon divergence across cells in a
-group (amet `jsd`).
+group, methylation-adjusted (amet `jsd_norm`).
 
 ```{r import_jsd}
-## Aggregate amet's per-feature jsd to one median per (annotation,
+## jsd_norm comes directly from amet's per-feature output (NA outside the
+## methylation band [0.1, 0.9)). Aggregate to one median per (annotation,
 ## stage_san, lineage_san) so the downstream group_medians join doesn't
 ## explode.
-jsd_long <- as.data.frame(
+jsd_norm_long <- as.data.frame(
   as.data.table(feat_fe)[
-    , .(median_jsd = median(jsd, na.rm = TRUE),
+    , .(median_jsd_norm = median(jsd_norm, na.rm = TRUE),
         median_avg_meth = median(mean_meth_mean, na.rm = TRUE)),
     by = .(annotation, stage_san, lineage_san)
   ]
 )
-jsd_long <- harmonize_levels(jsd_long)
-jsd_long <- jsd_long %>%
+jsd_norm_long <- harmonize_levels(jsd_norm_long)
+jsd_norm_long <- jsd_norm_long %>%
   left_join(meta_grp %>% select(stage_san, lineage_san, stage, lineage,
                                  lineage_class),
             by = c("stage_san", "lineage_san"))
 ```
 
-## Median jsd vs methylation
+## Median jsd_norm vs methylation
 
 ```{r scatter_jsd, fig.width = ng_fig_size(4, 9)$w, fig.height = ng_fig_size(4, 9)$h}
-ggplot(jsd_long %>% filter(!is.na(lineage_class)),
-       aes(x = median_avg_meth, y = median_jsd, color = lineage_class)) +
+ggplot(jsd_norm_long %>% filter(!is.na(lineage_class)),
+       aes(x = median_avg_meth, y = median_jsd_norm, color = lineage_class)) +
   geom_point(size = 1.5, alpha = 0.8) +
   scale_color_manual(values = argelaguet_lineage_class_pal, na.value = "grey70") +
   facet_grid(annotation ~ stage) +
-  labs(x = "median avg. methylation", y = "jsd",
+  labs(x = "median avg. methylation", y = expression(jsd[norm]),
        color = "lineage class") +
   guides(color = guide_legend(override.aes = list(size = 3))) +
   theme_ng()
@@ -307,24 +310,24 @@ ggplot(jsd_long %>% filter(!is.na(lineage_class)),
 
 # Assembly {.tabset .tabset-pills}
 
-i_total is per-cell. jsd is per-feature per-group.
+i_norm is per-cell. jsd_norm is per-feature per-group.
 
 ```{r group_medians}
 saveRDS(
-  list(i_total_long = i_total_long,
-       jsd_long = jsd_long),
+  list(i_norm_long = i_norm_long,
+       jsd_norm_long = jsd_norm_long),
   file = "argelaguet_entropy.rds"
 )
 
-i_total_grp <- i_total_long %>%
+i_norm_grp <- i_norm_long %>%
   group_by(annotation, stage_san, lineage_san) %>%
-  summarise(median_i_total = median(i_total, na.rm = TRUE),
+  summarise(median_i_norm = median(i_norm, na.rm = TRUE),
             median_meth = median(avg_meth, na.rm = TRUE),
             .groups = "drop")
 
-all_grp <- i_total_grp %>%
-  left_join(jsd_long %>% select(annotation, stage_san, lineage_san,
-                                median_jsd),
+all_grp <- i_norm_grp %>%
+  left_join(jsd_norm_long %>% select(annotation, stage_san, lineage_san,
+                                median_jsd_norm),
             by = c("annotation", "stage_san", "lineage_san"))
 
 all_grp_meta <- all_grp %>%
@@ -340,16 +343,16 @@ saveRDS(
 cat("Groups with entropy data:", nrow(all_grp_meta), "\n")
 ```
 
-## i_total vs jsd
+## i_norm vs jsd_norm
 
 ```{r i_total_vs_jsd, fig.width = ng_fig_size(4, 1)$w, fig.height = ng_fig_size(4, 1)$h}
 df_cmp <- all_grp_meta %>% filter(!is.na(lineage_class))
 if (nrow(df_cmp) > 0) {
-  ggplot(df_cmp, aes(x = median_jsd, y = median_i_total, color = annotation)) +
+  ggplot(df_cmp, aes(x = median_jsd_norm, y = median_i_norm, color = annotation)) +
     geom_point(size = 1.5, alpha = 0.8) +
     scale_color_manual(values = argelaguet_annotation_pal) +
     facet_grid(. ~ lineage_class) +
-    labs(x = "median jsd", y = expression("median " * i[total]),
+    labs(x = expression("median " * jsd[norm]), y = expression("median " * i[norm]),
          color = "annotation") +
     guides(color = guide_legend(override.aes = list(size = 3))) +
     theme_ng()
@@ -371,32 +374,32 @@ tc <- all_grp_meta %>%
   mutate(stage = factor(stage, levels = stage_order))
 ```
 
-## i_total by stage and lineage class
+## i_norm by stage and lineage class
 
 ```{r timecourse_i_total, fig.width = ng_fig_size(length(stage_order), 9)$w, fig.height = ng_fig_size(length(stage_order), 9)$h}
-ggplot(tc, aes(x = stage, y = median_i_total,
+ggplot(tc, aes(x = stage, y = median_i_norm,
                color = lineage_class, group = interaction(lineage_san, annotation))) +
   geom_line(alpha = 0.5, linewidth = 0.4) +
   geom_point(size = 1.2, alpha = 0.8) +
   scale_color_manual(values = argelaguet_lineage_class_pal) +
   facet_wrap(~ annotation, ncol = 3, scales = "free_y") +
-  labs(x = "developmental stage", y = expression("median " * i[total]),
+  labs(x = "developmental stage", y = expression("median " * i[norm]),
        color = "lineage class") +
   guides(color = guide_legend(override.aes = list(size = 2.5, alpha = 1,
                                                    linewidth = 1))) +
   theme_ng()
 ```
 
-## jsd by stage and lineage class
+## jsd_norm by stage and lineage class
 
 ```{r timecourse_jsd, fig.width = ng_fig_size(length(stage_order), 9)$w, fig.height = ng_fig_size(length(stage_order), 9)$h}
-ggplot(tc, aes(x = stage, y = median_jsd,
+ggplot(tc, aes(x = stage, y = median_jsd_norm,
                color = lineage_class, group = interaction(lineage_san, annotation))) +
   geom_line(alpha = 0.5, linewidth = 0.4) +
   geom_point(size = 1.2, alpha = 0.8) +
   scale_color_manual(values = argelaguet_lineage_class_pal) +
   facet_wrap(~ annotation, ncol = 3, scales = "free_y") +
-  labs(x = "developmental stage", y = "median jsd",
+  labs(x = "developmental stage", y = expression("median " * jsd[norm]),
        color = "lineage class") +
   guides(color = guide_legend(override.aes = list(size = 2.5, alpha = 1,
                                                    linewidth = 1))) +
@@ -423,7 +426,7 @@ ggplot(tc, aes(x = stage, y = median_meth,
 
 Comparing entropy at active enhancer marks (H3K27ac, H3K4me1) against promoter marks
 (H3K4me3, Promoters). The gastrulation paper reports that meso- and endoderm-defining
-enhancers undergo concerted demethylation upon germ-layer specification; i_total
+enhancers undergo concerted demethylation upon germ-layer specification; i_norm
 at these marks captures the heterogeneity of that process. H3K27ac and H3K4me1
 here come from ENCODE bulk mm10 data, not gastrulation-specific ChIP.
 
@@ -445,10 +448,10 @@ ep_df <- all_grp_meta %>%
   )
 ```
 
-## i_total enhancers vs promoters across stage
+## i_norm enhancers vs promoters across stage
 
 ```{r enh_vs_prom_i_total, fig.width = ng_fig_size(length(stage_order), 2)$w, fig.height = ng_fig_size(length(stage_order), 2)$h}
-ggplot(ep_df, aes(x = stage, y = median_i_total,
+ggplot(ep_df, aes(x = stage, y = median_i_norm,
                    color = lineage_class, shape = mark_type,
                    group = interaction(lineage_san, annotation))) +
   geom_line(alpha = 0.4, linewidth = 0.4) +
@@ -456,7 +459,7 @@ ggplot(ep_df, aes(x = stage, y = median_i_total,
   scale_color_manual(values = argelaguet_lineage_class_pal) +
   scale_shape_manual(values = mark_type_shapes) +
   facet_grid(mark_type ~ lineage_class, scales = "free_y") +
-  labs(x = "developmental stage", y = expression("median " * i[total]),
+  labs(x = "developmental stage", y = expression("median " * i[norm]),
        color = "lineage class", shape = "mark type") +
   guides(
     color = guide_legend(override.aes = list(size = 2.5, alpha = 1, linewidth = 1)),
@@ -465,10 +468,10 @@ ggplot(ep_df, aes(x = stage, y = median_i_total,
   theme_ng()
 ```
 
-## jsd enhancers vs promoters across stage
+## jsd_norm enhancers vs promoters across stage
 
 ```{r enh_vs_prom_jsd, fig.width = ng_fig_size(length(stage_order), 2)$w, fig.height = ng_fig_size(length(stage_order), 2)$h}
-ggplot(ep_df, aes(x = stage, y = median_jsd,
+ggplot(ep_df, aes(x = stage, y = median_jsd_norm,
                    color = lineage_class, shape = mark_type,
                    group = interaction(lineage_san, annotation))) +
   geom_line(alpha = 0.4, linewidth = 0.4) +
@@ -476,7 +479,7 @@ ggplot(ep_df, aes(x = stage, y = median_jsd,
   scale_color_manual(values = argelaguet_lineage_class_pal) +
   scale_shape_manual(values = mark_type_shapes) +
   facet_grid(mark_type ~ lineage_class, scales = "free_y") +
-  labs(x = "developmental stage", y = "median jsd",
+  labs(x = "developmental stage", y = expression("median " * jsd[norm]),
        color = "lineage class", shape = "mark type") +
   guides(
     color = guide_legend(override.aes = list(size = 2.5, alpha = 1, linewidth = 1)),
@@ -485,7 +488,7 @@ ggplot(ep_df, aes(x = stage, y = median_jsd,
   theme_ng()
 ```
 
-## Paired scatter: i_total enhancer vs i_total promoter
+## Paired scatter: i_norm enhancer vs i_norm promoter
 
 Each point is one (stage, lineage) group. Groups above the diagonal have higher
 within-cell entropy at enhancers than at promoters.
@@ -494,21 +497,21 @@ within-cell entropy at enhancers than at promoters.
 ep_wide <- all_grp_meta %>%
   filter(annotation %in% c("Enh E7.5 union", "Promoters"),
          !is.na(lineage_class)) %>%
-  select(stage_san, lineage_san, lineage_class, stage, annotation, median_i_total) %>%
-  pivot_wider(names_from = annotation, values_from = median_i_total) %>%
-  rename(i_total_enh = `Enh E7.5 union`, i_total_prom = Promoters) %>%
+  select(stage_san, lineage_san, lineage_class, stage, annotation, median_i_norm) %>%
+  pivot_wider(names_from = annotation, values_from = median_i_norm) %>%
+  rename(i_norm_enh = `Enh E7.5 union`, i_norm_prom = Promoters) %>%
   mutate(stage = factor(stage, levels = stage_order))
 
-if (all(c("i_total_enh", "i_total_prom") %in% names(ep_wide))) {
-  ggplot(ep_wide, aes(x = i_total_prom, y = i_total_enh,
+if (all(c("i_norm_enh", "i_norm_prom") %in% names(ep_wide))) {
+  ggplot(ep_wide, aes(x = i_norm_prom, y = i_norm_enh,
                        color = lineage_class, shape = stage)) +
     geom_abline(slope = 1, intercept = 0, linetype = "dashed",
                 color = "grey60", linewidth = 0.4) +
     geom_point(size = 2, alpha = 0.8) +
     scale_color_manual(values = argelaguet_lineage_class_pal) +
     scale_shape_manual(values = seq_along(levels(ep_wide$stage))) +
-    labs(x = expression("median " * i[total] * " at promoters"),
-         y = expression("median " * i[total] * " at E7.5 enhancers (union)"),
+    labs(x = expression("median " * i[norm] * " at promoters"),
+         y = expression("median " * i[norm] * " at E7.5 enhancers (union)"),
          color = "lineage class", shape = "stage") +
     guides(
       color = guide_legend(override.aes = list(size = 3)),
@@ -535,31 +538,31 @@ var_lineage <- all_grp_meta %>%
   filter(!is.na(lineage_class)) %>%
   group_by(annotation, lineage_class) %>%
   summarise(
-    i_total_sd = sd(median_i_total, na.rm = TRUE),
-    jsd_sd = sd(median_jsd, na.rm = TRUE),
-    i_total_range = safe_range(median_i_total),
-    jsd_range = safe_range(median_jsd),
+    i_norm_sd = sd(median_i_norm, na.rm = TRUE),
+    jsd_norm_sd = sd(median_jsd_norm, na.rm = TRUE),
+    i_norm_range = safe_range(median_i_norm),
+    jsd_norm_range = safe_range(median_jsd_norm),
     .groups = "drop"
   )
 
-if (any(!is.na(var_lineage$jsd_sd))) {
-  ggplot(var_lineage, aes(x = jsd_sd, y = i_total_sd,
+if (any(!is.na(var_lineage$jsd_norm_sd))) {
+  ggplot(var_lineage, aes(x = jsd_norm_sd, y = i_norm_sd,
                           color = annotation, label = annotation)) +
     geom_point(size = 3) +
     geom_text_repel(size = 3) +
     scale_color_manual(values = argelaguet_annotation_pal) +
     facet_grid(. ~ lineage_class) +
-    labs(x = "SD of jsd across groups",
-         y = expression("SD of " * i[total] * " across groups")) +
+    labs(x = expression("SD of " * jsd[norm] * " across groups"),
+         y = expression("SD of " * i[norm] * " across groups")) +
     theme_ng()
 }
 ```
 
 # Driver categorization
 
-For each annotation, we compute the SD of group-level median jsd (across-cell
-heterogeneity) and median i_total (within-cell heterogeneity) across all
-(stage, lineage) groups. If one SD is at least 1.5x the other, that entropy
+For each annotation, we compute the SD of group-level median jsd_norm
+(across-cell heterogeneity) and median i_norm (within-cell heterogeneity) across
+all (stage, lineage) groups. If one SD is at least 1.5x the other, that entropy
 component dominates. Annotations where both SDs fall below the 30th percentile
 are labelled "neither".
 
@@ -570,8 +573,8 @@ cat("Driver table:\n")
 print(table(driver_df$driver))
 
 plot_driver_scatter(driver_df,
-                    x_label = "SD of jsd across lineage class groups",
-                    y_label = expression("SD of " * i[total] * " across lineage class groups"))
+                    x_label = expression("SD of " * jsd[norm] * " across lineage class groups"),
+                    y_label = expression("SD of " * i[norm] * " across lineage class groups"))
 ```
 
 # Heatmaps {.tabset .tabset-pills}
@@ -579,8 +582,7 @@ plot_driver_scatter(driver_df,
 Rows = lineage (clustered). Columns = annotation. Row bars show lineage class.
 
 ```{r heatmap_helpers}
-make_heatmap <- function(df, value_col, title,
-                          palette = c("navy", "white", "firebrick")) {
+make_heatmap <- function(df, value_col, title, family = "wc") {
   wide <- df %>%
     select(lineage, annotation, lineage_class,
            value = all_of(value_col)) %>%
@@ -624,7 +626,7 @@ make_heatmap <- function(df, value_col, title,
     )
   )
 
-  col_fun <- colorRamp2(breaks, palette)
+  col_fun <- score_heat_ramp(family, breaks[c(1, 3)])
 
   Heatmap(mat,
           name = title,
@@ -641,26 +643,26 @@ make_heatmap <- function(df, value_col, title,
 }
 ```
 
-## i_total
+## i_norm
 
 ```{r heatmap_i_total, fig.width = 10, fig.height = 8}
-heat_df_i_total <- i_total_long %>%
+heat_df_i_norm <- i_norm_long %>%
   group_by(annotation, stage_san, lineage_san, lineage, lineage_class) %>%
-  summarise(median_i_total = median(i_total, na.rm = TRUE), .groups = "drop")
+  summarise(median_i_norm = median(i_norm, na.rm = TRUE), .groups = "drop")
 
-make_heatmap(heat_df_i_total, "median_i_total", "median i_total",
-             palette = c("navy", "white", "firebrick"))
+make_heatmap(heat_df_i_norm, "median_i_norm", "median i_norm",
+             family = "wc")
 ```
 
-## jsd
+## jsd_norm
 
 ```{r heatmap_jsd, fig.width = 10, fig.height = 8}
-heat_df_jsd <- jsd_long %>%
+heat_df_jsd_norm <- jsd_norm_long %>%
   group_by(annotation, stage_san, lineage_san, lineage, lineage_class) %>%
-  summarise(median_jsd = median(median_jsd, na.rm = TRUE), .groups = "drop")
+  summarise(median_jsd_norm = median(median_jsd_norm, na.rm = TRUE), .groups = "drop")
 
-make_heatmap(heat_df_jsd, "median_jsd", "median jsd",
-             palette = c("navy", "white", "firebrick"))
+make_heatmap(heat_df_jsd_norm, "median_jsd_norm", "median jsd_norm",
+             family = "ac")
 ```
 
 # Cell-level UMAP {.tabset .tabset-pills}
@@ -685,14 +687,14 @@ plot_umap <- function(df, color_col, title, subtitle = NULL) {
 
 ```{r cell_umap_load}
 ## Build a wide cells x annotation matrix from amet's per-cell-per-feature
-## i_total.
-cells_i_total_long <- as.data.frame(feat_cf)[, c("cell_id", "stage_san",
+## i_norm.
+cells_i_norm_long <- as.data.frame(feat_cf)[, c("cell_id", "stage_san",
                                                  "lineage_san", "annotation",
-                                                 "i_total")] %>%
-  rename(value = i_total) %>%
+                                                 "i_norm")] %>%
+  rename(value = i_norm) %>%
   group_by(cell_id, stage_san, lineage_san, annotation) %>%
   summarise(value = mean(value, na.rm = TRUE), .groups = "drop")
-cells_i_total_long$annotation <- factor(cells_i_total_long$annotation,
+cells_i_norm_long$annotation <- factor(cells_i_norm_long$annotation,
                                         levels = names(ann_labels),
                                         labels = unname(ann_labels))
 
@@ -709,7 +711,7 @@ cells_meth_long$annotation <- factor(cells_meth_long$annotation,
 meta_cols_cell <- c("stage_san", "lineage_san", "cell_id",
                     "stage", "lineage", "lineage_class")
 
-cells_i_total_wide <- pivot_wider(cells_i_total_long,
+cells_i_norm_wide <- pivot_wider(cells_i_norm_long,
                                   id_cols = c(cell_id, stage_san, lineage_san),
                                   names_from = annotation,
                                   values_from = value) %>%
@@ -725,28 +727,28 @@ cells_meth_wide <- pivot_wider(cells_meth_long,
                                  lineage_class),
             by = c("stage_san", "lineage_san"))
 
-saveRDS(list(cells_i_total_wide = cells_i_total_wide,
+saveRDS(list(cells_i_norm_wide = cells_i_norm_wide,
              cells_meth_wide = cells_meth_wide),
         "argelaguet_cell_matrices.rds")
 ```
 
-## Cell-level: i_total across annotations
+## Cell-level: i_norm across annotations
 
 ```{r cell_umap_i_total, fig.width = ng_fig_size(2, 2)$w, fig.height = ng_fig_size(2, 2)$h}
-umap_cell_i_total <- run_umap_wide(cells_i_total_wide, meta_cols_cell,
+umap_cell_i_norm <- run_umap_wide(cells_i_norm_wide, meta_cols_cell,
                                    n_neighbors = 15L)
-saveRDS(umap_cell_i_total, "argelaguet_umap_cell_i_total.rds")
+saveRDS(umap_cell_i_norm, "argelaguet_umap_cell_i_norm.rds")
 
-plot_umap(umap_cell_i_total, "lineage_class",
-          title = "Cell-level UMAP - i_total features",
-          subtitle = "per-cell i_total per annotation as feature vector")
+plot_umap(umap_cell_i_norm, "lineage_class",
+          title = "Cell-level UMAP - i_norm features",
+          subtitle = "per-cell i_norm per annotation as feature vector")
 ```
 
-## Cell-level: i_total colored by stage
+## Cell-level: i_norm colored by stage
 
 ```{r cell_umap_i_total_stage, fig.width = ng_fig_size(2, 2)$w, fig.height = ng_fig_size(2, 2)$h}
-plot_umap(umap_cell_i_total, "stage",
-          title = "Cell-level UMAP - i_total features",
+plot_umap(umap_cell_i_norm, "stage",
+          title = "Cell-level UMAP - i_norm features",
           subtitle = "colored by developmental stage")
 ```
 
@@ -762,29 +764,29 @@ plot_umap(umap_cell_meth, "lineage_class",
           subtitle = "per-cell avg. methylation per annotation as feature vector")
 ```
 
-## Group-level: jsd across annotations
+## Group-level: jsd_norm across annotations
 
 ```{r group_umap_jsd, fig.width = ng_fig_size(2, 2)$w, fig.height = ng_fig_size(2, 2)$h}
 jsd_wide_grp <- all_grp_meta %>%
   filter(!is.na(lineage_class)) %>%
   select(stage_san, lineage_san, stage, lineage, lineage_class,
-         annotation, median_jsd) %>%
-  pivot_wider(names_from = annotation, values_from = median_jsd)
+         annotation, median_jsd_norm) %>%
+  pivot_wider(names_from = annotation, values_from = median_jsd_norm)
 
-umap_grp_jsd <- run_umap_wide(
+umap_grp_jsd_norm <- run_umap_wide(
   jsd_wide_grp,
   meta_cols = c("stage_san", "lineage_san", "stage", "lineage", "lineage_class"),
   n_neighbors = 5L
 )
-saveRDS(umap_grp_jsd, "argelaguet_umap_grp_jsd.rds")
+saveRDS(umap_grp_jsd_norm, "argelaguet_umap_grp_jsd_norm.rds")
 
-plot_umap(umap_grp_jsd, "lineage_class",
-          title = "Group-level UMAP - jsd features",
-          subtitle = "median jsd per annotation as feature vector")
+plot_umap(umap_grp_jsd_norm, "lineage_class",
+          title = "Group-level UMAP - jsd_norm features",
+          subtitle = "median jsd_norm per annotation as feature vector")
 ```
 
 ```{r group_umap_jsd_stage, fig.width = ng_fig_size(2, 2)$w, fig.height = ng_fig_size(2, 2)$h}
-plot_umap(umap_grp_jsd, "stage",
-          title = "Group-level UMAP - jsd features",
+plot_umap(umap_grp_jsd_norm, "stage",
+          title = "Group-level UMAP - jsd_norm features",
           subtitle = "colored by developmental stage")
 ```

@@ -6,6 +6,7 @@ use amet::kmer::{PairCounts, build_window, marginal_counts, pair_counts_all_lags
 use amet::manifest::{CellRow, read_manifest};
 use amet::parsers::{CellFormat, read_cell};
 use amet::reference::read_cpg_reference;
+use amet::scores::normalize::{i_norm, jsd_norm};
 use amet::scores::{i_total::i_total, jsd::JsdAccumulator};
 use anyhow::{Context, Result, anyhow};
 use rayon::prelude::*;
@@ -122,6 +123,7 @@ fn main() -> Result<()> {
 
     let i_max_lag = cli.i_max_lag as usize;
     let min_n = cli.min_cpgs_per_feature;
+    let min_pairs = cli.min_pairs_per_feature;
 
     // Score cells in parallel. Each cell file is read once and scored against
     // every feature set; its cell_feature/pair_counts rows are formatted into a
@@ -186,7 +188,7 @@ fn main() -> Result<()> {
             let mut cf_buf: Vec<u8> = Vec::new();
             let mut pair_buf: Vec<u8> = Vec::new();
             for row in &rows {
-                write_cell_feature_row(&mut cf_buf, cell, row, min_n, i_max_lag)?;
+                write_cell_feature_row(&mut cf_buf, cell, row, min_n, min_pairs, i_max_lag)?;
                 write_pair_count_rows(&mut pair_buf, cell, row)?;
             }
 
@@ -194,7 +196,7 @@ fn main() -> Result<()> {
             guard.cf_writer.write_all(&cf_buf)?;
             guard.pair_writer.write_all(&pair_buf)?;
             for (feat_idx, row) in rows.iter().enumerate() {
-                if row.n_covered >= min_n {
+                if row.is_scored(min_n, min_pairs) {
                     let e = guard.agg.entry((feat_idx as u32, group_id)).or_default();
                     e.cov_sum += row.n_covered as u64;
                     e.n_cells += 1;
@@ -259,6 +261,11 @@ fn main() -> Result<()> {
             write_opt(w, e.itotal.var())?;
             write!(w, "\t")?;
             write_opt(w, jsd)?;
+            write!(w, "\t")?;
+            // jsd_norm: jsd normalized by 2 * H(mean_meth_mean), NA outside the
+            // allowed methylation range.
+            let jsd_norm_value = jsd.and_then(|j| e.meth.mean().and_then(|m| jsd_norm(j, m)));
+            write_opt(w, jsd_norm_value)?;
             writeln!(w)?;
         }
 
@@ -319,6 +326,7 @@ fn write_cell_feature_row(
     cell: &CellRow,
     row: &CellFeatureRow<'_>,
     min_n: u32,
+    min_pairs: u32,
     i_max_lag: usize,
 ) -> std::io::Result<()> {
     write!(
@@ -331,13 +339,21 @@ fn write_cell_feature_row(
         None => write!(w, "NA")?,
     }
     write!(w, "\t{}\t{}", row.n_zeros, row.n_ones)?;
-    if row.n_covered >= min_n {
+    if row.is_scored(min_n, min_pairs) {
         write!(w, "\t{:.6}", row.i_total_value)?;
+        // i_norm: i_total normalized by k_max * H(mean_meth), NA outside the
+        // allowed methylation range.
+        let i_norm_value = row
+            .mean_meth
+            .and_then(|m| i_norm(row.i_total_value, i_max_lag as f64, m));
+        write!(w, "\t")?;
+        write_opt(w, i_norm_value)?;
         for v in &row.i_per_lag {
             write!(w, "\t{:.6}", v)?;
         }
     } else {
-        write!(w, "\tNA")?;
+        // i_total, i_norm, then one NA per lag.
+        write!(w, "\tNA\tNA")?;
         for _ in 0..i_max_lag {
             write!(w, "\tNA")?;
         }
@@ -399,6 +415,12 @@ struct CellFeatureRow<'a> {
     pair_tables: Vec<PairCounts>,
 }
 
+impl CellFeatureRow<'_> {
+    fn is_scored(&self, min_cpgs: u32, min_pairs: u32) -> bool {
+        self.n_covered >= min_cpgs && self.pair_tables[0].total() >= min_pairs
+    }
+}
+
 fn write_headers(
     cf_writer: &mut dyn Write,
     feat_writer: &mut dyn Write,
@@ -407,7 +429,7 @@ fn write_headers(
 ) -> std::io::Result<()> {
     write!(
         cf_writer,
-        "cell_id\tgroup\tfeature_id\tn_covered\tmean_meth\tn_zeros\tn_ones\ti_total"
+        "cell_id\tgroup\tfeature_id\tn_covered\tmean_meth\tn_zeros\tn_ones\ti_total\ti_norm"
     )?;
     for k in 1..=i_max_lag {
         write!(cf_writer, "\ti_{}", k)?;
@@ -415,7 +437,7 @@ fn write_headers(
     writeln!(cf_writer)?;
     writeln!(
         feat_writer,
-        "feature_id\tgroup\tn_cells\tmean_coverage\tmean_meth_mean\tmean_meth_var\ti_total_mean\ti_total_var\tjsd"
+        "feature_id\tgroup\tn_cells\tmean_coverage\tmean_meth_mean\tmean_meth_var\ti_total_mean\ti_total_var\tjsd\tjsd_norm"
     )?;
     writeln!(
         pair_writer,

@@ -57,15 +57,14 @@ read_amet_per_group <- function(cf_path, ft_path) {
                      na.strings = "NA", stringsAsFactors = FALSE)
     ft <- read.table(gzfile(ft_path), header = TRUE, sep = "\t",
                      na.strings = "NA", stringsAsFactors = FALSE)
-    i_cols <- grep("^i_[0-9]+$", names(cf), value = TRUE); k_max <- length(i_cols)
-    cf$i_norm <- cf$i_total / (k_max * shannon_binary(cf$mean_meth))
+    ## i_norm and jsd_norm come directly from amet (NA outside methylation
+    ## range [0.1, 0.9)).
     per_group <- cf %>%
         group_by(group) %>%
         summarise(i_total = mean(i_total, na.rm = TRUE),
                   i_norm = mean(i_norm, na.rm = TRUE),
                   mean_meth = mean(mean_meth, na.rm = TRUE),
                   .groups = "drop")
-    ft$jsd_norm <- ft$jsd / (2 * shannon_binary(ft$mean_meth_mean))
     list(per_group = per_group, ft = ft)
 }
 
@@ -94,7 +93,7 @@ eval_set <- function(j, true_col, score_cols) {
     }))
 }
 
-scores_all <- c("i_norm", "jsd_norm",
+scores_all <- c("i_total", "i_norm", "jsd", "jsd_norm",
                 "mu", "gamma", "epsilon", "eITH")
 wc_metrics <- cbind(axis = "wcVI", eval_set(wc_joined, "wcvi", scores_all))
 ac_metrics <- cbind(axis = "acVI", eval_set(ac_joined, "acvi", scores_all))
@@ -119,7 +118,9 @@ bench <- rbind(
 )
 
 tool_pal <- c(amet = "#1b9e77", scMET = "#d95f02", epiCHAOS = "#7570b3")
-score_pal <- c(i_norm = "#1b9e77", jsd_norm = "#1b9e77",
+## amet adjusted scores in dark green, amet unadjusted in light green.
+score_pal <- c(i_total = "#66c2a4", i_norm = "#1b9e77",
+               jsd = "#66c2a4", jsd_norm = "#1b9e77",
                mu = "#d95f02", gamma = "#d95f02", epsilon = "#d95f02",
                eITH = "#7570b3")
 

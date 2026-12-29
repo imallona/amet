@@ -46,12 +46,12 @@ gt <- read.table(opt$ground_truth, header = TRUE, sep = "\t", stringsAsFactors =
 names(gt)[names(gt) == "gamma"] <- "gamma_truth"
 names(gt)[names(gt) == "mu"] <- "mu_truth"
 
-i_cols <- grep("^i_[0-9]+$", names(cf), value = TRUE); k_max <- length(i_cols)
-cf$i_norm <- cf$i_total / (k_max * shannon_binary(cf$mean_meth))
+## i_norm and jsd_norm come directly from amet (NA outside methylation
+## range [0.1, 0.9)).
 per_feature_amet <- cf %>%
     group_by(feature_id) %>%
-    summarise(i_norm = mean(i_norm, na.rm = TRUE), .groups = "drop")
-ft$jsd_norm <- ft$jsd / (2 * shannon_binary(ft$mean_meth_mean))
+    summarise(i_total = mean(i_total, na.rm = TRUE),
+              i_norm = mean(i_norm, na.rm = TRUE), .groups = "drop")
 
 scmet <- read.table(opt$scmet, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
 names(scmet)[names(scmet) == "group"] <- "feature_id"
@@ -63,12 +63,14 @@ joined <- gt %>%
     inner_join(scmet, by = "feature_id") %>%
     inner_join(epi, by = "feature_id")
 
-scores <- c("i_norm", "jsd", "jsd_norm", "mu", "gamma", "epsilon", "eITH")
+scores <- c("i_total", "i_norm", "jsd", "jsd_norm", "mu", "gamma", "epsilon", "eITH")
 metrics <- do.call(rbind, lapply(scores, function(s)
     data.frame(score = s, Spearman = spearman(joined$gamma_truth, joined[[s]]))))
 metrics$score <- factor(metrics$score, levels = scores)
 
-score_pal <- c(i_norm = "#1b9e77", jsd = "#1b9e77", jsd_norm = "#1b9e77",
+## amet unadjusted scores light green, adjusted dark green.
+score_pal <- c(i_total = "#66c2a4", i_norm = "#1b9e77",
+               jsd = "#66c2a4", jsd_norm = "#1b9e77",
                mu = "#d95f02", gamma = "#d95f02", epsilon = "#d95f02",
                eITH = "#7570b3")
 tool_pal <- c(amet = "#1b9e77", scMET = "#d95f02", epiCHAOS = "#7570b3")
@@ -86,7 +88,7 @@ bar_recovery <- ggplot(metrics, aes(x = score, y = abs(Spearman), fill = score))
 long <- joined %>%
     pivot_longer(cols = all_of(scores), names_to = "score", values_to = "value")
 long$score <- factor(long$score, levels = scores)
-long$family <- ifelse(long$score %in% c("i_norm", "jsd", "jsd_norm"), "amet",
+long$family <- ifelse(long$score %in% c("i_total", "i_norm", "jsd", "jsd_norm"), "amet",
                ifelse(long$score %in% c("mu", "gamma", "epsilon"), "scMET", "epiCHAOS"))
 
 trace <- ggplot(long, aes(x = gamma_truth, y = value, colour = score)) +

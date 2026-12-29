@@ -80,17 +80,11 @@ wc$cf$wcvi <- as.integer(sub("wcvi([0-9]+)_.*", "\\1", wc$cf$cell_id))
 wc$cf$target_p <- as.numeric(sub(".*_p([0-9.]+)_.*", "\\1", wc$cf$cell_id))
 wc$ft$wcvi <- as.integer(sub("wcvi([0-9]+)_.*", "\\1", wc$ft$group))
 wc$ft$target_p <- as.numeric(sub(".*_p([0-9.]+)$", "\\1", wc$ft$group))
-i_cols <- grep("^i_[0-9]+$", names(wc$cf), value = TRUE)
-k_max <- length(i_cols)
-wc$cf$h_marg <- shannon_binary(wc$cf$mean_meth)
-wc$cf$i_norm <- wc$cf$i_total / (k_max * wc$cf$h_marg)
 
 ac$cf$acvi <- as.integer(sub("acvi([0-9]+)_.*", "\\1", ac$cf$cell_id))
 ac$cf$target_p <- as.numeric(sub(".*_p([0-9.]+)_.*", "\\1", ac$cf$cell_id))
 ac$ft$acvi <- as.integer(sub("acvi([0-9]+)_.*", "\\1", ac$ft$group))
 ac$ft$target_p <- as.numeric(sub(".*_p([0-9.]+)$", "\\1", ac$ft$group))
-ac$cf$h_marg <- shannon_binary(ac$cf$mean_meth)
-ac$cf$i_norm <- ac$cf$i_total / (k_max * ac$cf$h_marg)
 
 ## ===== Panels A and B: simulator visualisations =====
 make_wcvi_examples <- function(p = 0.5, n_cpgs = 200, levels = c(1, 3, 5, 7, 10)) {
@@ -123,12 +117,12 @@ acvi_ex <- make_acvi_examples()
 lollipop_fill <- scale_fill_manual(values = c("0" = "white", "1" = "black"),
                                    guide = "none")
 pA <- ggplot(wcvi_ex, aes(x = pos, y = factor(wcvi), fill = factor(bit))) +
-    geom_point(shape = 21, size = 1.2, stroke = 0.25, colour = "black") +
+    geom_point(shape = 21, size = 0.4, stroke = 0.1, colour = "black") +
     lollipop_fill +
     labs(x = "CpG position", y = "wcVI", title = "A. wcVI cell examples (p = 0.5)") +
     theme_ng() + theme(aspect.ratio = NULL)
 pB <- ggplot(acvi_ex, aes(x = pos, y = factor(cell), fill = factor(bit))) +
-    geom_point(shape = 21, size = 1.2, stroke = 0.25, colour = "black") +
+    geom_point(shape = 21, size = 0.4, stroke = 0.1, colour = "black") +
     lollipop_fill +
     facet_wrap(~ acvi, ncol = 1, scales = "free_y", labeller = label_both) +
     labs(x = "CpG position", y = "cell",
@@ -166,7 +160,7 @@ corner_ex$corner <- factor(corner_ex$corner,
                                       "wcVI=10, acVI=1", "wcVI=10, acVI=10"))
 
 pCorner <- ggplot(corner_ex, aes(x = pos, y = factor(cell), fill = factor(bit))) +
-    geom_point(shape = 21, size = 1.2, stroke = 0.25, colour = "black") +
+    geom_point(shape = 21, size = 0.4, stroke = 0.1, colour = "black") +
     lollipop_fill +
     facet_wrap(~ corner, ncol = 2) +
     labs(x = "CpG position", y = "cell",

@@ -39,14 +39,14 @@ cf <- read.table(gzfile(opt$cell_feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
 ft <- read.table(gzfile(opt$feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
-i_cols <- grep("^i_[0-9]+$", names(cf), value = TRUE); k_max <- length(i_cols)
-cf$i_norm <- cf$i_total / (k_max * shannon_binary(cf$mean_meth))
+## i_norm and jsd_norm come directly from amet (NA outside methylation
+## range [0.1, 0.9)).
 per_group <- cf %>%
     group_by(group) %>%
-    summarise(i_norm = mean(i_norm, na.rm = TRUE),
+    summarise(i_total = mean(i_total, na.rm = TRUE),
+              i_norm = mean(i_norm, na.rm = TRUE),
               mean_meth = mean(mean_meth, na.rm = TRUE),
               .groups = "drop")
-ft$jsd_norm <- ft$jsd / (2 * shannon_binary(ft$mean_meth_mean))
 
 scmet <- read.table(opt$scmet, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
 epi   <- read.table(opt$epichaos, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
@@ -58,12 +58,14 @@ joined <- per_group %>%
     mutate(pl = as.integer(sub("pl([0-9]+)", "\\1", group)),
            flip_rate = (pl - 1L) * 0.05)
 
-scores <- c("i_norm", "jsd", "jsd_norm", "mu", "gamma", "epsilon", "eITH")
+scores <- c("i_total", "i_norm", "jsd", "jsd_norm", "mu", "gamma", "epsilon", "eITH")
 metrics <- do.call(rbind, lapply(scores, function(s)
     data.frame(score = s, Spearman = spearman(joined$pl, joined[[s]]))))
 metrics$score <- factor(metrics$score, levels = scores)
 
-score_pal <- c(i_norm = "#1b9e77", jsd = "#1b9e77", jsd_norm = "#1b9e77",
+## amet unadjusted scores light green, adjusted dark green.
+score_pal <- c(i_total = "#66c2a4", i_norm = "#1b9e77",
+               jsd = "#66c2a4", jsd_norm = "#1b9e77",
                mu = "#d95f02", gamma = "#d95f02", epsilon = "#d95f02",
                eITH = "#7570b3")
 tool_pal <- c(amet = "#1b9e77", scMET = "#d95f02", epiCHAOS = "#7570b3")
@@ -81,7 +83,7 @@ bar_recovery <- ggplot(metrics, aes(x = score, y = abs(Spearman), fill = score))
 long <- joined %>%
     pivot_longer(cols = all_of(scores), names_to = "score", values_to = "value")
 long$score <- factor(long$score, levels = scores)
-long$family <- ifelse(long$score %in% c("i_norm", "jsd", "jsd_norm"), "amet",
+long$family <- ifelse(long$score %in% c("i_total", "i_norm", "jsd", "jsd_norm"), "amet",
                ifelse(long$score %in% c("mu", "gamma", "epsilon"), "scMET", "epiCHAOS"))
 
 trace <- ggplot(long, aes(x = pl, y = value, colour = score, group = score)) +

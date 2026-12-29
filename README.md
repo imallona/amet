@@ -2,16 +2,16 @@
 
 amet quantifies within- and across-cells epigenetic heterogeneity from single-cell DNA methylation data.
 
-Two complementary scores:
+Two complementary axes, each reported as a raw and a methylation-normalized score:
 
-- Within-cell regularity along consecutive CpGs in one cell, scored by `I_total`, the sum of mutual information across CpG lags 1..k.
-- Across-cell heterogeneity at a feature within a cell group, scored by `JSD` on per-cell lag-1 2-mer distributions.
+- Within-cell regularity along consecutive CpGs in one cell, scored by `i_total`, the sum of mutual information across CpG lags 1..k, and its normalized form `i_norm`.
+- Across-cell heterogeneity at a feature within a cell group, scored by `jsd` on per-cell lag-1 2-mer distributions, and its normalized form `jsd_norm`.
 
-A sequence with no comethylation structure scores zero regardless of its methylation level, so no marginal-methylation adjustment is needed.
+A sequence with no comethylation structure scores zero on `i_total` regardless of its methylation level. The normalized scores `i_norm`/`jsd_norm` divide by a binary-entropy term to correct the practical methylation dependence seen in real data; they are the headline scores.
 
 ## Status
 
-v0.1. The Rust binary is feature-complete for the two scores. The Snakemake workflow runs the simulator-based validation grid and three reference dataset analyses (Argelaguet 2019 mouse gastrulation scNMT-seq, Liu 2021 mouse MOp snmC-seq2, Bian 2018 colorectal scTrio-seq2).
+v0.1. The Rust binary is feature-complete for the four scores (`i_total`, `i_norm`, `jsd`, `jsd_norm`). The Snakemake workflow runs the simulator-based validation grid and three reference dataset analyses (Argelaguet 2019 mouse gastrulation scNMT-seq, Liu 2021 mouse MOp snmC-seq2, Bian 2018 colorectal scTrio-seq2).
 
 ## Repository layout
 
@@ -127,8 +127,6 @@ The three dataset rule files expand over a fixed list of annotations defined at 
 
 The Makefile is designed for a workstation with enough RAM for the whole-genome amet runs. The recipes apply `ulimit -v` as a soft per-process cap (`ULIMIT_KB`, default 100 GB); it is inherited by every job shell and bounds each amet process independently, so peak machine memory is roughly `CORES` times one job's actual usage, not the cap. Each amet job scores all of a dataset's annotation BEDs in one pass, so its footprint grows with the total number of features across those BEDs. It is not designed for laptops.
 
-If you are in the Mark Robinson lab at UZH, `workflow/scripts/internal/setup_barbara_links.sh` populates `results/<dataset>/{cells,raw,features,mm10,hg19}` as symlinks to the pre-staged data tree on `barbara`'s filesystem. See `workflow/scripts/internal/README.md`. Outside that lab, run the per-dataset download rules in each `.smk` instead.
-
 ## CLI
 
 | Flag | Default | Description |
@@ -143,7 +141,8 @@ If you are in the Mark Robinson lab at UZH, `workflow/scripts/internal/setup_bar
 | `--meth-call-threshold` | `0.0` | Methylation fraction `m/t` above which a CpG is called methylated. `0.5` for majority rule; `0.1` calls any position with > 10% methylated reads as methylated. |
 | `--min-reads-per-cpg` | `1` | A CpG is observed only if covered by at least this many reads. Bulk WGBS users typically set 5-10. |
 | `--min-cpgs-per-feature` | `5` | A `(cell, feature)` is scored only if at least this many CpGs are covered. Below the threshold, scores are reported as `NA`. |
-| `--min-cells-per-group` | `10` | A `(feature, group)` reports `jsd` only if at least this many cells pass the per-cell coverage filter. Otherwise `jsd` is `NA`. |
+| `--min-pairs-per-feature` | `10` | A `(cell, feature)` is scored only if it has at least this many lag-1 CpG pairs. Below the threshold, scores are reported as `NA`. |
+| `--min-cells-per-group` | `10` | A `(feature, group)` reports `jsd` only if at least this many cells pass the per-cell coverage and pair filters. Otherwise `jsd` is `NA`. |
 | `--i-max-lag` | `3` | Maximum CpG lag k for `I_total = sum_{k=1..max} I_k`. Must be at least 1; lag 1 underpins JSD. |
 | `--max-pair-distance` | `0` (off) | Maximum nucleotide distance allowed between two CpGs of a pair. Pairs whose genomic distance exceeds this value are not counted, at any lag. `0` disables the cap. |
 | `--threads` | `0` (all) | Number of threads. |
@@ -223,18 +222,18 @@ The label is the BED file name with any of `.bed.gz`, `.bed.bgz`, `.bed`, `.gz`,
 `<prefix>.cell_feature.tsv.gz`. One row per `(cell, feature)`:
 
 ```
-cell_id  group  feature_id  n_covered  mean_meth  n_zeros  n_ones  i_total  i_1  i_2  ... i_k
+cell_id  group  feature_id  n_covered  mean_meth  n_zeros  n_ones  i_total  i_norm  i_1  i_2  ... i_k
 ```
 
-`i_k` columns are present up to `--i-max-lag`. When fewer than `--min-cpgs-per-feature` CpGs are covered, score columns are `NA`.
+`i_norm` is `i_total / (k_max * H(mean_meth))`, the methylation-normalized within-cell score; it is `NA` when `mean_meth` is below 0.1 or at/above 0.9. `i_k` columns are present up to `--i-max-lag`. Score columns are `NA` when fewer than `--min-cpgs-per-feature` CpGs are covered or fewer than `--min-pairs-per-feature` lag-1 pairs are observed.
 
 `<prefix>.feature.tsv.gz`. One row per `(feature, group)`:
 
 ```
-feature_id  group  n_cells  mean_coverage  mean_meth_mean  mean_meth_var  i_total_mean  i_total_var  jsd
+feature_id  group  n_cells  mean_coverage  mean_meth_mean  mean_meth_var  i_total_mean  i_total_var  jsd  jsd_norm
 ```
 
-`jsd` is the multi-distribution Jensen-Shannon divergence across the cells in each group, using each cell's lag-1 2-mer distribution. If a group has fewer than `--min-cells-per-group` eligible cells, `jsd` is `NA`. Per-group is the only meaningful axis; pooled JSD is not reported.
+`jsd` is the multi-distribution Jensen-Shannon divergence across the cells in each group, using each cell's lag-1 2-mer distribution. If a group has fewer than `--min-cells-per-group` eligible cells, `jsd` is `NA`. Per-group is the only meaningful axis; pooled JSD is not reported. `jsd_norm` is `jsd / (2 * H(mean_meth_mean))`, the methylation-normalized across-cell score; it is `NA` when `mean_meth_mean` is below 0.1 or at/above 0.9.
 
 `<prefix>.pair_counts.tsv.gz`. One row per `(cell, feature, lag)` with the four 2-mer counts:
 
@@ -246,22 +245,28 @@ Useful for downstream analyses that want to recompute scores under alternative t
 
 ## Scores
 
-### Within-cell: `I_total`
+### Within-cell: `i_total` and `i_norm`
 
 For a single cell, with binarised CpG calls along a feature, compute mutual information between CpGs separated by lag k:
 
 ```
 I_k     = H(X_i) + H(X_{i+k}) - H(X_i, X_{i+k})
-I_total = sum_{k=1..k_max} I_k
+i_total = sum_{k=1..k_max} I_k
 ```
 
-For an i.i.d. sequence with marginal p, every `I_k = 0` for any p, so `I_total` has a p-invariant zero baseline. No methylation-level adjustment is needed.
+For an i.i.d. sequence with marginal p, every `I_k = 0` for any p, so `i_total` has a p-invariant zero baseline.
 
-`I_total` carries practical methylation dependence in real data (cells with mostly homozygous calls have less information to capture). The zero-baseline property covers the null only; for differential testing across conditions with different marginal methylation, residualise on `mean_meth`.
+The plug-in estimate of `I_k` from `N` pairs exceeds zero by `1 / (2 N ln 2)` bits on average when there is no structure. amet subtracts that term at each lag and does not clamp at zero, so single values can be negative and the mean over cells is zero under no structure.
 
-### Across-cell, per group: `JSD` (lag-1 2-mer)
+`i_total` still carries practical methylation dependence in real data (cells with mostly homozygous calls have less information to capture). `i_norm = i_total / (k_max * H(mean_meth))` divides by that entropy ceiling to correct it, where `H` is binary Shannon entropy in bits. `H` collapses near methylation 0 and 1, so `i_norm` is defined only over an allowed methylation range and is `NA` when `mean_meth` is below 0.1 or at/above 0.9. `i_norm` is the headline within-cell score; no winsorizing is applied. For differential testing across conditions with different marginal methylation, the workflow instead residualises `i_total` on `mean_meth`.
+
+### Across-cell, per group: `jsd` and `jsd_norm` (lag-1 2-mer)
 
 For each cell, build a lag-1 2-mer histogram per feature (4 bins: 00, 01, 10, 11). Compute multi-distribution Jensen-Shannon divergence across the cells in each group. Reported per `(feature, group)`, never pooled.
+
+For `n` cells that share one 2-mer distribution with `K` occupied bins, the plug-in JSD exceeds zero by `(K - 1) / (2 ln 2) * (1 - 1/n) * mean(1 / N_i)` bits on average, `N_i` being the lag-1 pairs of cell `i`. amet subtracts that term, so `jsd` can be negative. Both corrections are first order in `1 / N`; `--min-pairs-per-feature` drops cells with too few pairs for them to hold.
+
+`jsd_norm = jsd / (2 * H(mean_meth_mean))` is the methylation-normalized form, the headline across-cell score, `NA` when `mean_meth_mean` is below 0.1 or at/above 0.9.
 
 ## Simulations
 

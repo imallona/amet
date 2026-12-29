@@ -168,8 +168,8 @@ if (nrow(prop_df) > 0) {
 
 ```{r panel-c}
 bin_cols <- intersect(annot_features, colnames(rd_sce))
-if (length(bin_cols) > 0 && "i_total_resid" %in% assayNames(sce)) {
-  assay_mat <- assay(sce, "i_total_resid")
+if (length(bin_cols) > 0 && "i_norm" %in% assayNames(sce)) {
+  assay_mat <- assay(sce, "i_norm")
   cells <- colnames(sce)
   cd <- as.data.frame(colData(sce))
   df_list <- lapply(bin_cols, function(bf) {
@@ -178,7 +178,7 @@ if (length(bin_cols) > 0 && "i_total_resid" %in% assayNames(sce)) {
     m1 <- colMeans(assay_mat[bin == 1, , drop = FALSE], na.rm = TRUE)
     data.frame(cell = rep(cells, 2),
                bin = rep(c(0, 1), each = length(cells)),
-               mean_i_total_resid = c(m0, m1),
+               mean_i_norm = c(m0, m1),
                feature = gsub("_bin$", "", bf),
                stringsAsFactors = FALSE)
   })
@@ -192,14 +192,14 @@ if (length(bin_cols) > 0 && "i_total_resid" %in% assayNames(sce)) {
                              labels = unname(ann_pretty[intersect(
                                names(ann_pretty), unique(df_cells$feature))]))
 
-  pc <- ggplot(df_cells, aes(x = location, y = mean_i_total_resid,
+  pc <- ggplot(df_cells, aes(x = location, y = mean_i_norm,
                              fill = bin)) +
     geom_boxplot(outlier.size = 0.2,
                  position = position_dodge(width = 0.8)) +
     facet_wrap(~ feature, nrow = 2) +
     scale_fill_manual(values = c("0" = "grey80", "1" = "#d95f02"),
                       labels = c("absent", "present")) +
-    labs(x = "biopsy location", y = "i_total_resid (cell mean)",
+    labs(x = "biopsy location", y = "i_norm (cell mean)",
          fill = "annotation") +
     theme_ng(base_size = 9) +
     theme(strip.text = element_text(size = 7),
@@ -207,7 +207,7 @@ if (length(bin_cols) > 0 && "i_total_resid" %in% assayNames(sce)) {
 } else {
   pc <- ggplot() +
     annotate("text", x = 0.5, y = 0.5,
-             label = "per-cell i_total_resid by annotation unavailable",
+             label = "per-cell i_norm by annotation unavailable",
              size = 2.8) +
     coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) +
     theme_void() +
@@ -227,12 +227,12 @@ ggsave(
 )
 ```
 
-```{r single-panel-cell-i_total_resid, fig.width = 6.1, fig.height = 2.8}
+```{r single-panel-cell-i_norm, fig.width = 6.1, fig.height = 2.8}
 pc_solo <- pc
 print(pc_solo)
 
 ggsave(
-  file.path(out_dir, "fig_crc_diffentropy_cell_i_total_resid.pdf"),
+  file.path(out_dir, "fig_crc_diffentropy_cell_i_norm.pdf"),
   plot = pc_solo,
   width = 6.1, height = 2.8, units = "in",
   device = cairo_pdf

@@ -175,13 +175,19 @@ crc_location_pal <- c(
   "MO" = "#E6AB02"
 )
 
+## All 10 CRC patients in the full run. Colors are the RColorBrewer Paired
+## 12-set; CRC01-CRC15 (the 7 present in proto runs) keep their original
+## colors, CRC09/CRC12/CRC14 take the next free Paired hues.
 crc_patient_pal <- c(
   "CRC01" = "#A6CEE3",
   "CRC02" = "#1F78B4",
   "CRC04" = "#B2DF8A",
+  "CRC09" = "#FF7F00",
   "CRC10" = "#33A02C",
   "CRC11" = "#FB9A99",
+  "CRC12" = "#CAB2D6",
   "CRC13" = "#E31A1C",
+  "CRC14" = "#6A3D9A",
   "CRC15" = "#FDBF6F"
 )
 
@@ -189,9 +195,12 @@ crc_patient_shapes <- c(
   "CRC01" = 0L,
   "CRC02" = 1L,
   "CRC04" = 2L,
+  "CRC09" = 7L,
   "CRC10" = 5L,
   "CRC11" = 6L,
+  "CRC12" = 8L,
   "CRC13" = 3L,
+  "CRC14" = 9L,
   "CRC15" = 4L
 )
 
@@ -255,3 +264,28 @@ mark_type_shapes <- c(
   "enhancer" = 16L,
   "promoter" = 17L
 )
+
+# ---------------------------------------------------------------------------
+# Shared: continuous score heatmap ramps
+# ---------------------------------------------------------------------------
+
+## Sequential ramps for amet scores in ComplexHeatmap, hued to match
+## driver_pal: within-cell scores (i_total, i_norm) share the
+## within-cell-driven orange, across-cell scores (jsd, jsd_norm) share the
+## across-cell-driven blue. Stored as white-to-hue endpoints; build a heatmap
+## colour function with score_heat_ramp().
+wc_heat_cols <- c("#FFFFFF", "#D55E00")
+ac_heat_cols <- c("#FFFFFF", "#0072B2")
+
+## Build a circlize::colorRamp2 over `limits` (length-2 numeric) for a score
+## family: "wc" (within-cell) or "ac" (across-cell). Degenerate limits fall
+## back to c(0, 1).
+score_heat_ramp <- function(family, limits) {
+  cols <- switch(family,
+                 wc = wc_heat_cols,
+                 ac = ac_heat_cols,
+                 stop("score_heat_ramp: family must be 'wc' or 'ac'"))
+  if (length(limits) != 2 || !all(is.finite(limits)) || limits[1] == limits[2])
+    limits <- c(0, 1)
+  circlize::colorRamp2(seq(limits[1], limits[2], length.out = length(cols)), cols)
+}

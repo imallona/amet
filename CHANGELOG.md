@@ -3,6 +3,27 @@
 Notable changes to amet. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Bismark coverage files (`.cov`) are read; the CpG reference sets the strand.
+- The marginal baseline figure keeps cells outside the `i_norm` methylation band in its unadjusted panel.
+- Lab-internal data linking scripts are removed.
+- `cell_feature.tsv.gz` gains an `i_norm` column and `feature.tsv.gz` gains a
+  `jsd_norm` column: the methylation-normalized within-cell and across-cell
+  scores, `i_total / (k_max * H(mean_meth))` and `jsd / (2 * H(mean_meth_mean))`.
+  Both are NA outside the allowed methylation range [0.1, 0.9); no winsorizing.
+
+### Changed
+
+- `i_k` is plug-in mutual information minus `1 / (2 N ln 2)`.
+  `jsd` is plug-in JSD minus its sampling bias. Neither is clamped at zero.
+- `--min-pairs-per-feature` (default 10) sets the lag-1 pairs a cell needs.
+- Normalization moved into the binary. The workflow no longer recomputes the
+  normalized scores in R: `workflow/scripts/score_adjust.R` is removed, and the
+  eval scripts and report Rmds read amet's `i_norm`/`jsd_norm` columns directly.
+
 ## [0.1.1] - 2026-05-15
 
 ### Added

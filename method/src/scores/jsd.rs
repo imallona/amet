@@ -2,8 +2,11 @@
 //!
 //! Each cell contributes a 4-bin histogram of 2-mer counts at lag 1 within a feature.
 //! Cells with zero pair observations are excluded from the divergence.
+//!
+//! The plug-in JSD of n cells drawn from one distribution with K occupied bins is
+//! biased upward by (K - 1) / (2 ln 2) * (1 - 1/n) * mean(1 / N_i) bits, N_i being the
+//! pairs of cell i. `finish` subtracts that term and is not clamped at zero.
 
-use super::shannon_entropy;
 use crate::kmer::PairCounts;
 
 /// Streaming accumulator for multi-distribution JSD.
@@ -16,6 +19,7 @@ use crate::kmer::PairCounts;
 pub struct JsdAccumulator {
     mixture_sum: [f64; 4],
     entropy_sum: f64,
+    inverse_pairs_sum: f64,
     n: u64,
 }
 
@@ -34,11 +38,34 @@ impl JsdAccumulator {
             self.mixture_sum[k] += *slot;
         }
         self.entropy_sum += entropy_of_distribution(&p);
+        self.inverse_pairs_sum += 1.0 / t;
         self.n += 1;
     }
 
-    /// JSD = H(mean P_i) - mean H(P_i). Returns 0 with fewer than 2 non-empty cells.
+    /// Expected plug-in JSD when all cells share one 2-mer distribution.
+    pub fn sampling_bias(&self) -> f64 {
+        if self.n < 2 {
+            return 0.0;
+        }
+        let n = self.n as f64;
+        let occupied_bins = self.mixture_sum.iter().filter(|&&s| s > 0.0).count() as f64;
+        (occupied_bins - 1.0) / (2.0 * std::f64::consts::LN_2)
+            * (1.0 - 1.0 / n)
+            * (self.inverse_pairs_sum / n)
+    }
+
+    /// Plug-in JSD minus its sampling bias. Can be negative. Returns 0 with fewer
+    /// than 2 non-empty cells.
     pub fn finish(&self) -> f64 {
+        if self.n < 2 {
+            return 0.0;
+        }
+        self.plug_in() - self.sampling_bias()
+    }
+
+    /// Plug-in JSD = H(mean P_i) - mean H(P_i). Returns 0 with fewer than 2
+    /// non-empty cells.
+    pub fn plug_in(&self) -> f64 {
         if self.n < 2 {
             return 0.0;
         }
@@ -54,7 +81,7 @@ impl JsdAccumulator {
     }
 }
 
-/// Multi-distribution generalised JSD (in bits, using log base 2).
+/// Plug-in multi-distribution JSD (in bits, using log base 2).
 ///
 /// JSD(P_1, ..., P_n) = H(mean P_i) - mean H(P_i).
 ///
@@ -64,7 +91,7 @@ pub fn multi_jsd(per_cell: &[PairCounts]) -> f64 {
     for cell in per_cell {
         acc.add(cell);
     }
-    acc.finish()
+    acc.plug_in()
 }
 
 fn entropy_of_distribution(p: &[f64]) -> f64 {
@@ -75,17 +102,6 @@ fn entropy_of_distribution(p: &[f64]) -> f64 {
         }
     }
     h
-}
-
-/// Convenience: when only entropies are needed (e.g., for testing), compute Shannon
-/// entropy on raw counts instead.
-pub fn jsd_from_counts(per_cell: &[PairCounts]) -> f64 {
-    multi_jsd(per_cell)
-}
-
-#[allow(dead_code)]
-fn shannon_check(counts: &[u32]) -> f64 {
-    shannon_entropy(counts)
 }
 
 #[cfg(test)]
@@ -164,11 +180,31 @@ mod tests {
                 acc.add(c);
             }
             assert_eq!(
-                acc.finish(),
+                acc.plug_in(),
                 multi_jsd(case),
                 "accumulator diverged from multi_jsd on {:?}",
                 case
             );
         }
+    }
+
+    #[test]
+    fn finish_subtracts_sampling_bias() {
+        // Two cells of 40 pairs each, all four bins occupied:
+        // bias = 3 / (2 ln 2) * (1 - 1/2) * (1/40) ~ 0.027051 bits.
+        let mut acc = JsdAccumulator::default();
+        acc.add(&pc(10, 10, 10, 10));
+        acc.add(&pc(10, 10, 10, 10));
+        assert!((acc.sampling_bias() - 0.0270505).abs() < 1e-6);
+        assert!((acc.finish() + 0.0270505).abs() < 1e-6);
+    }
+
+    #[test]
+    fn sampling_bias_counts_occupied_bins_only() {
+        let mut acc = JsdAccumulator::default();
+        acc.add(&pc(10, 0, 0, 0));
+        acc.add(&pc(10, 0, 0, 0));
+        assert_eq!(acc.sampling_bias(), 0.0);
+        assert_eq!(acc.finish(), 0.0);
     }
 }

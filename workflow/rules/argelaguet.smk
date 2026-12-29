@@ -470,9 +470,9 @@ rule render_argelaguet:
         entropy = op.join(ARG_RUN, "argelaguet_entropy.rds"),
         groups_meta = op.join(ARG_RUN, "argelaguet_groups_meta.rds"),
         cell_matrices = op.join(ARG_RUN, "argelaguet_cell_matrices.rds"),
-        umap_cell_adjS = op.join(ARG_RUN, "argelaguet_umap_cell_i_total.rds"),
+        umap_cell_adjS = op.join(ARG_RUN, "argelaguet_umap_cell_i_norm.rds"),
         umap_cell_meth = op.join(ARG_RUN, "argelaguet_umap_cell_meth.rds"),
-        umap_grp_jsd = op.join(ARG_RUN, "argelaguet_umap_grp_jsd.rds"),
+        umap_grp_jsd = op.join(ARG_RUN, "argelaguet_umap_grp_jsd_norm.rds"),
     params:
         rmd_name = "argelaguet",
         out_dir = ARG_RUN,
@@ -522,7 +522,7 @@ rule render_argelaguet_embeddings:
         manifest = op.join(ARG_DATA, "cells.tsv"),
     output:
         html = op.join(ARG_RUN, "argelaguet_embeddings.html"),
-        umap_windows = op.join(ARG_RUN, "argelaguet_umap_windows_i_total.rds"),
+        umap_windows = op.join(ARG_RUN, "argelaguet_umap_windows_i_norm.rds"),
         per_cell_summary = op.join(ARG_RUN, "argelaguet_embeddings_per_cell_summary.csv"),
         win_varexp = op.join(ARG_RUN, "argelaguet_win_varexp.csv"),
     params:
@@ -547,7 +547,7 @@ rule render_fig_argelaguet_rmd:
         entropy = op.join(ARG_RUN, "argelaguet_entropy.rds"),
         groups_meta = op.join(ARG_RUN, "argelaguet_groups_meta.rds"),
         cell_matrices = op.join(ARG_RUN, "argelaguet_cell_matrices.rds"),
-        umap_cell_adjS = op.join(ARG_RUN, "argelaguet_umap_cell_i_total.rds"),
+        umap_cell_adjS = op.join(ARG_RUN, "argelaguet_umap_cell_i_norm.rds"),
         per_cell_summary = op.join(ARG_RUN, "argelaguet_embeddings_per_cell_summary.csv"),
         win_varexp = op.join(ARG_RUN, "argelaguet_win_varexp.csv"),
         win_cell_feature = op.join(ARG_RUN, "windows", "all.cell_feature.tsv.gz"),

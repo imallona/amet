@@ -24,6 +24,13 @@ impl CpgReference {
         &self.chrom_names[id as usize]
     }
 
+    /// Whether `pos` is the 0-based start of a CpG on the chromosome.
+    pub fn contains(&self, chrom_id: u32, pos: u64) -> bool {
+        self.positions[chrom_id as usize]
+            .binary_search(&pos)
+            .is_ok()
+    }
+
     /// Number of CpGs on a chromosome.
     pub fn n_cpgs(&self, chrom_id: u32) -> usize {
         self.positions[chrom_id as usize].len()

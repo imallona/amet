@@ -1,28 +1,33 @@
 ## JSD scales monotonically with how different the two mixture components are.
+## Emits an unadjusted (jsd) and an adjusted (jsd_norm) variant for the tabset.
+## jsd_norm comes directly from amet (NA outside methylation range [0.1, 0.9)).
 
 suppressPackageStartupMessages({
     library(optparse); library(ggplot2); library(dplyr)
 })
 .this_dir <- local({ args <- commandArgs(trailingOnly = FALSE); fa <- grep("^--file=", args, value = TRUE); if (length(fa) > 0) dirname(sub("^--file=", "", fa[1])) else "." })
-
 source(file.path(.this_dir, "plot_theme.R"))
 
-options <- list(
-    make_option(c("--feature"), type = "character"),
-    make_option(c("--output_prefix"), type = "character")
-)
-opt <- parse_args(OptionParser(option_list = options))
+opt <- parse_args(OptionParser(option_list = list(
+    make_option("--feature", type = "character"),
+    make_option("--output_prefix", type = "character")
+)))
 
 df <- read.table(gzfile(opt$feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
 df$delta <- as.numeric(sub("d", "", df$group))
 
-p <- ggplot(df, aes(x = delta, y = jsd)) +
-    geom_point(size = 1) +
-    geom_line() +
-    labs(x = expression(Delta ~ "(component separation)"),
-         y = "JSD (bits)") +
-    theme_ng()
+divergence_plot <- function(score_col, ylab) {
+    ggplot(df, aes(x = delta, y = .data[[score_col]])) +
+        geom_point(size = 1) +
+        geom_line() +
+        labs(x = expression(Delta ~ "(component separation)"), y = ylab) +
+        theme_ng()
+}
 
-save_eval(p, df, opt$output_prefix, width_mm = 70, height_mm = 70)
-message(sprintf("[eval_jsd_divergence] wrote %s.{pdf,svg,csv}", opt$output_prefix))
+save_eval(divergence_plot("jsd", "JSD (bits)"), df,
+          paste0(opt$output_prefix, "_unadjusted"), width_mm = 70, height_mm = 70)
+save_eval(divergence_plot("jsd_norm", expression(JSD[norm])), df,
+          paste0(opt$output_prefix, "_adjusted"), width_mm = 70, height_mm = 70)
+message(sprintf("[eval_jsd_divergence] wrote %s_{unadjusted,adjusted}.{pdf,svg,csv}",
+                opt$output_prefix))

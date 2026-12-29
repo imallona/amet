@@ -3,37 +3,42 @@
 //! For lag k:
 //!   I_k = H(X_i) + H(X_{i+k}) - H(X_i, X_{i+k})
 //!
-//! For an i.i.d. binary sequence with marginal p, all I_k are 0 regardless of p.
-//! I_total = sum over k=1..k_max of I_k inherits the same p-invariant zero baseline.
+//! The plug-in estimate of I_k from N pairs is biased upward by 1 / (2 N ln 2) bits
+//! when the two positions are independent. I_k subtracts that term and is not clamped
+//! at zero, so its mean over cells is zero for a sequence without comethylation
+//! structure, at any methylation level and any number of pairs.
 
-use super::{shannon_entropy, shannon_entropy_mm};
+use super::shannon_entropy;
 use crate::kmer::PairCounts;
 
 /// Per-position marginal counts derived from a pair-count table for lag k.
 /// X_i counts: row sums; X_{i+k} counts: column sums.
 fn marginals_from_pairs(pairs: &PairCounts) -> ([u32; 2], [u32; 2]) {
     let c = pairs.counts;
-    let xi = [c[0] + c[1], c[2] + c[3]]; // i = 0 row + i = 1 row
-    let xj = [c[0] + c[2], c[1] + c[3]]; // j = 0 col + j = 1 col
+    let xi = [c[0] + c[1], c[2] + c[3]];
+    let xj = [c[0] + c[2], c[1] + c[3]];
     (xi, xj)
 }
 
-/// Compute I_k from a pair-count table at lag k. Uses Miller-Madow correction
-/// on each entropy. Returns 0 when there are no pairs.
+/// Expected plug-in mutual information of a 2x2 table of `n_pairs` independent pairs,
+/// in bits.
+pub fn independence_bias(n_pairs: u32) -> f64 {
+    if n_pairs == 0 {
+        return 0.0;
+    }
+    1.0 / (2.0 * n_pairs as f64 * std::f64::consts::LN_2)
+}
+
+/// I_k at one lag: plug-in mutual information minus its bias under independence.
+/// Can be negative. Returns 0 when there are no pairs.
 pub fn i_k(pairs: &PairCounts) -> f64 {
     if pairs.total() == 0 {
         return 0.0;
     }
-    let (xi, xj) = marginals_from_pairs(pairs);
-    let h_xi = shannon_entropy_mm(&xi);
-    let h_xj = shannon_entropy_mm(&xj);
-    let h_joint = shannon_entropy_mm(&pairs.counts);
-    let i = h_xi + h_xj - h_joint;
-    // MI cannot be negative; bias correction can occasionally push it slightly below 0.
-    if i < 0.0 { 0.0 } else { i }
+    i_k_uncorrected(pairs) - independence_bias(pairs.total())
 }
 
-/// Variant without Miller-Madow correction; useful for tests against analytic values.
+/// Plug-in mutual information at one lag, without bias correction.
 pub fn i_k_uncorrected(pairs: &PairCounts) -> f64 {
     if pairs.total() == 0 {
         return 0.0;
@@ -46,13 +51,12 @@ pub fn i_k_uncorrected(pairs: &PairCounts) -> f64 {
     if i < 0.0 { 0.0 } else { i }
 }
 
-/// Sum of I_k over k=1..k_max using uncorrected MI per lag. Each pair table corresponds
-/// to one lag value.
+/// Sum of plug-in I_k over k=1..k_max. Each pair table corresponds to one lag.
 pub fn i_total_uncorrected(per_lag_pairs: &[PairCounts]) -> f64 {
     per_lag_pairs.iter().map(i_k_uncorrected).sum()
 }
 
-/// Sum of I_k over k=1..k_max using Miller-Madow-corrected MI per lag.
+/// Sum of bias-corrected I_k over k=1..k_max.
 pub fn i_total(per_lag_pairs: &[PairCounts]) -> f64 {
     per_lag_pairs.iter().map(i_k).sum()
 }
@@ -151,5 +155,31 @@ mod tests {
         let p2 = pc(50, 0, 0, 50);
         let total = i_total_uncorrected(&[p1, p2]);
         assert!((total - 2.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn corrected_subtracts_independence_bias() {
+        // N = 100 pairs: bias = 1 / (200 ln 2) ~ 0.00721 bits.
+        let pairs = pc(25, 25, 25, 25);
+        assert!((i_k(&pairs) + 0.0072135).abs() < 1e-6);
+        let dependent = pc(50, 0, 0, 50);
+        assert!((i_k(&dependent) - (1.0 - 0.0072135)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn corrected_never_exceeds_plug_in() {
+        for pairs in [
+            pc(3, 0, 0, 2),
+            pc(0, 3, 2, 0),
+            pc(4, 1, 1, 0),
+            pc(81, 9, 9, 1),
+        ] {
+            assert!(i_k(&pairs) < i_k_uncorrected(&pairs));
+        }
+    }
+
+    #[test]
+    fn corrected_empty_pairs_gives_zero() {
+        assert_eq!(i_k(&pc(0, 0, 0, 0)), 0.0);
     }
 }

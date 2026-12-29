@@ -66,6 +66,11 @@ pub struct Cli {
     #[arg(long, default_value_t = 5)]
     pub min_cpgs_per_feature: u32,
 
+    /// Minimum lag-1 CpG pairs required to compute scores for a (cell, feature). The
+    /// bias corrections of I_total and JSD are first order in 1 / pairs.
+    #[arg(long, default_value_t = 10)]
+    pub min_pairs_per_feature: u32,
+
     /// Minimum number of cells required to report JSD for a (feature, group).
     #[arg(long, default_value_t = 10)]
     pub min_cells_per_group: u32,

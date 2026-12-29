@@ -78,10 +78,11 @@ knitr::opts_chunk$set(
 N_HVW <- 1000
 N_PCS <- 10
 
-## amet exports i_total and mean_meth per (cell, window); both are carried
-## forward as separate assays for embedding.
+## amet exports i_norm and mean_meth per (cell, window); the
+## methylation-normalized within-cell score i_norm is carried forward,
+## alongside mean_meth, as separate assays for embedding.
 assay_map <- c(
-  "i_total" = "i_total",
+  "i_norm" = "i_norm",
   "meth" = "methylation"
 )
 ```
@@ -111,8 +112,10 @@ filter they are never dropped to make a feature block dense.
 # Load data
 
 ```{r load_amet}
-## amet ships per-cell-per-window i_total and per-cell mean_meth.
-## Build cells x windows matrices, one per assay.
+## amet ships per-cell-per-window i_norm and per-cell mean_meth.
+## Build cells x windows matrices, one per assay. i_norm is the
+## methylation-normalized within-cell score, taken directly from amet's
+## output (NA outside the methylation band [0.1, 0.9)).
 win_cf <- fread(params$win_cell_feature)
 man <- fread(params$manifest)
 
@@ -134,12 +137,12 @@ build_assay_mat <- function(value_col) {
 }
 
 assays_list <- list(
-  i_total = build_assay_mat("i_total"),
+  i_norm = build_assay_mat("i_norm"),
   meth = build_assay_mat("mean_meth")
 )
 
 cat("Cells:", nrow(col_data), "\n")
-cat("Windows:", nrow(assays_list$i_total), "\n")
+cat("Windows:", nrow(assays_list$i_norm), "\n")
 cat("Assays:", paste(names(assays_list), collapse = ", "), "\n")
 cat("Stages:\n")
 print(table(col_data$stage, useNA = "ifany"))
@@ -212,23 +215,23 @@ for (nm in names(win_embeds)) {
 
 saveRDS(
   list(col_data = col_data,
-       n_windows = nrow(assays_list$i_total),
+       n_windows = nrow(assays_list$i_norm),
        n_cells = nrow(col_data),
        assay_names = names(assays_list),
        win_embeds = win_embeds,
        assay_map = assay_map),
-  "argelaguet_umap_windows_i_total.rds", compress = "xz"
+  "argelaguet_umap_windows_i_norm.rds", compress = "xz"
 )
 ```
 
 ## By stage {.tabset .tabset-pills}
 
 ```{r win_stage_i_total, fig.width = ng_fig_size(1, 1, panel_mm = 60)$w, fig.height = ng_fig_size(1, 1, panel_mm = 60)$h}
-### i_total
-if (!is.null(win_embeds[["i_total"]])) {
-  print(plot_umap_stage(win_embeds[["i_total"]]$umap,
-                        win_embeds[["i_total"]]$kept_cols,
-                        "i_total (windows)"))
+### i_norm
+if (!is.null(win_embeds[["i_norm"]])) {
+  print(plot_umap_stage(win_embeds[["i_norm"]]$umap,
+                        win_embeds[["i_norm"]]$kept_cols,
+                        "i_norm (windows)"))
 }
 ```
 
@@ -244,11 +247,11 @@ if (!is.null(win_embeds[["methylation"]])) {
 ## By lineage {.tabset .tabset-pills}
 
 ```{r win_lineage_i_total, fig.width = ng_fig_size(1, 1, panel_mm = 60, legend_mm = 55)$w, fig.height = ng_fig_size(1, 1, panel_mm = 60, legend_mm = 55)$h}
-### i_total
-if (!is.null(win_embeds[["i_total"]])) {
-  print(plot_umap_lineage(win_embeds[["i_total"]]$umap,
-                          win_embeds[["i_total"]]$kept_cols,
-                          "i_total (windows)"))
+### i_norm
+if (!is.null(win_embeds[["i_norm"]])) {
+  print(plot_umap_lineage(win_embeds[["i_norm"]]$umap,
+                          win_embeds[["i_norm"]]$kept_cols,
+                          "i_norm (windows)"))
 }
 ```
 
@@ -360,7 +363,7 @@ cell_df <- data.frame(
   cell_id = col_data$cell_id,
   stage = col_data$stage,
   lineage = col_data$lineage,
-  mean_i_total = colMeans(assays_list$i_total, na.rm = TRUE),
+  mean_i_norm = colMeans(assays_list$i_norm, na.rm = TRUE),
   mean_meth = colMeans(assays_list$meth, na.rm = TRUE)
 )
 
@@ -368,7 +371,7 @@ write.csv(cell_df, "argelaguet_embeddings_per_cell_summary.csv", row.names = FAL
 ```
 
 ```{r violins, fig.width = ng_fig_size(4, 1)$w, fig.height = ng_fig_size(4, 2)$h}
-cell_long <- pivot_longer(cell_df, c("mean_i_total", "mean_meth"),
+cell_long <- pivot_longer(cell_df, c("mean_i_norm", "mean_meth"),
                           names_to = "metric", values_to = "value")
 
 ggplot(cell_long, aes(x = stage, y = value, fill = stage)) +
@@ -384,13 +387,13 @@ ggplot(cell_long, aes(x = stage, y = value, fill = stage)) +
 # Per-locus (per-window) embeddings
 
 Per-locus UMAPs are computed on the windows x cells matrix transposed to
-windows x (i_total). Each point is one window; colouring uses the fractional
+windows x (i_norm). Each point is one window; colouring uses the fractional
 overlap with each annotation. Provides a complementary view to the cell-level
 UMAPs above.
 
 ```{r per_locus_setup}
 ## Build a per-locus feature matrix: rows = windows, cols = stages
-## (mean i_total across cells in the stage). Reduces noise vs raw per-cell
+## (mean i_norm across cells in the stage). Reduces noise vs raw per-cell
 ## values and produces a square enough matrix for PCA on common cases.
 have_annotation <- length(annotation_cols) > 0L
 per_locus_ok <- FALSE
@@ -401,9 +404,9 @@ if (have_annotation) {
   cell_stage <- as.data.frame(unique(col_data[, c("cell_id", "stage")]))
   win_cf_stage <- merge(win_cf, cell_stage, by = "cell_id", all.x = TRUE)
   win_agg <- win_cf_stage[!is.na(stage),
-                          .(mean_i_total = mean(i_total, na.rm = TRUE)),
+                          .(mean_i_norm = mean(i_norm, na.rm = TRUE)),
                           by = .(feature_id, stage)]
-  m_long <- dcast(win_agg, feature_id ~ stage, value.var = "mean_i_total")
+  m_long <- dcast(win_agg, feature_id ~ stage, value.var = "mean_i_norm")
   feat_ids <- m_long$feature_id
   m <- as.matrix(m_long[, -1])
   rownames(m) <- feat_ids
@@ -443,37 +446,30 @@ if (is.null(per_locus_embed)) {
 ```{r per_locus_umap_i_total, fig.width = ng_fig_size(1, 1, panel_mm = 60)$w, fig.height = ng_fig_size(1, 1, panel_mm = 60)$h}
 if (!is.null(per_locus_embed)) {
   ## kept_cols of run_embedding indexes the columns it received (= windows in
-  ## pca_in). Map back to window names and take per-window mean i_total over
+  ## pca_in). Map back to window names and take per-window mean i_norm over
   ## stages.
   kept_feats <- colnames(pca_in)[per_locus_embed$kept_cols]
-  per_locus_i_total <- rowMeans(m[kept_feats, , drop = FALSE], na.rm = TRUE)
+  per_locus_i_norm <- rowMeans(m[kept_feats, , drop = FALSE], na.rm = TRUE)
   per_locus_df <- data.frame(
     feature_id = kept_feats,
     umap1 = per_locus_embed$umap[, 1],
     umap2 = per_locus_embed$umap[, 2],
-    mean_i_total = per_locus_i_total
+    mean_i_norm = per_locus_i_norm
   )
-  print(ggplot(per_locus_df, aes(x = umap1, y = umap2, color = mean_i_total)) +
+  print(ggplot(per_locus_df, aes(x = umap1, y = umap2, color = mean_i_norm)) +
     geom_point(size = 0.4, alpha = 0.7) +
     scale_color_viridis_c() +
-    labs(title = expression("Per-locus UMAP coloured by mean " * i[total]),
+    labs(title = expression("Per-locus UMAP coloured by mean " * i[norm]),
          x = "UMAP 1", y = "UMAP 2") +
     theme_ng(base_size = 8))
 }
 ```
 
 ```{r per_locus_umap_i_norm, fig.width = ng_fig_size(1, 1, panel_mm = 60)$w, fig.height = ng_fig_size(1, 1, panel_mm = 60)$h}
-## i_norm = i_total / (k_max * H(mean_meth)) per (window, cell), then take the
-## per-window mean across cells for colouring. Same UMAP coordinates as i_total.
-if (!is.null(per_locus_embed) && !is.null(assays_list$meth)) {
-  i_total_mat <- as.matrix(assays_list$i_total)
-  meth_mat <- as.matrix(assays_list$meth)
-  i_norm_mat <- matrix(NA_real_, nrow(i_total_mat), ncol(i_total_mat),
-                       dimnames = dimnames(i_total_mat))
-  for (j in seq_len(ncol(i_total_mat))) {
-    i_norm_mat[, j] <- compute_i_norm(i_total_mat[, j], meth_mat[, j],
-                                      params$i_max_lag)
-  }
+## Per-window mean i_norm taken directly from the methylation-adjusted assay,
+## averaged across cells. Same UMAP coordinates as the panel above.
+if (!is.null(per_locus_embed) && !is.null(assays_list$i_norm)) {
+  i_norm_mat <- as.matrix(assays_list$i_norm)
   rows_in_sce <- intersect(kept_feats, rownames(i_norm_mat))
   per_locus_i_norm <- rep(NA_real_, length(kept_feats))
   names(per_locus_i_norm) <- kept_feats
@@ -497,22 +493,23 @@ if (!is.null(per_locus_embed) && !is.null(assays_list$meth)) {
 ```
 
 ```{r per_locus_umap_jsd, fig.width = ng_fig_size(1, 1, panel_mm = 60)$w, fig.height = ng_fig_size(1, 1, panel_mm = 60)$h}
-## Per-locus jsd from amet's win_feature table (per group). Aggregate to a
-## per-window median across groups for colouring.
+## Per-locus jsd_norm from amet's win_feature table (per group). jsd_norm is
+## taken directly from amet (NA outside the methylation band [0.1, 0.9)),
+## then aggregated to a per-window median across groups for colouring.
 if (!is.null(per_locus_embed)) {
   feat_tbl <- fread(params$win_feature)
-  jsd_by_win <- feat_tbl[, .(median_jsd = median(jsd, na.rm = TRUE)),
+  jsd_norm_by_win <- feat_tbl[, .(median_jsd_norm = median(jsd_norm, na.rm = TRUE)),
                          by = feature_id]
-  jsd_df <- merge(per_locus_df, jsd_by_win, by = "feature_id", all.x = TRUE)
-  if (any(is.finite(jsd_df$median_jsd))) {
-    print(ggplot(jsd_df, aes(x = umap1, y = umap2, color = median_jsd)) +
+  jsd_norm_df <- merge(per_locus_df, jsd_norm_by_win, by = "feature_id", all.x = TRUE)
+  if (any(is.finite(jsd_norm_df$median_jsd_norm))) {
+    print(ggplot(jsd_norm_df, aes(x = umap1, y = umap2, color = median_jsd_norm)) +
       geom_point(size = 0.4, alpha = 0.7) +
       scale_color_viridis_c(option = "magma") +
-      labs(title = "Per-locus UMAP coloured by median jsd",
+      labs(title = "Per-locus UMAP coloured by median jsd_norm",
            x = "UMAP 1", y = "UMAP 2") +
       theme_ng(base_size = 8))
   } else {
-    cat("median_jsd is all NA; skipping jsd panel.\n")
+    cat("median jsd_norm is all NA; skipping jsd_norm panel.\n")
   }
 }
 ```

@@ -90,7 +90,7 @@ if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
 ```{r load}
 meta <- readRDS("ecker_groups_meta.rds")
 ent <- readRDS("ecker_entropy.rds")
-win_umap <- readRDS("ecker_umap_windows_i_total.rds")
+win_umap <- readRDS("ecker_umap_windows_i_norm.rds")
 
 ve_long <- if (file.exists("ecker_win_varexp.csv"))
              read.csv("ecker_win_varexp.csv", stringsAsFactors = FALSE) else NULL
@@ -115,12 +115,12 @@ if (!is.null(ve_long)) {
 # Half-A4 compact figure (primary)
 
 A) sampling and feature schema;
-B) our windows-based UMAP coloured by cell class for i_total and methylation;
-C) median i_total heatmap per cell type and annotation;
-D) per-cell mean methylation vs mean i_total;
+B) our windows-based UMAP coloured by cell class for i_norm and methylation;
+C) median I_norm heatmap per cell type and annotation;
+D) per-cell mean methylation vs mean i_norm;
 E) median variance explained per assay by cell_class and sub_type;
-F) R-squared of i_total by cell_class per annotation;
-G) driver categorization (SD jsd vs SD i_total across cell classes).
+F) R-squared of I_norm by cell_class per annotation;
+G) driver categorization (SD JSD_norm vs SD I_norm across cell classes).
 
 ```{r fe-panel-a-v2}
 schema_classes <- c("Exc", "Inh", "NonN")
@@ -202,7 +202,7 @@ pA_v2 <- ggplot() +
            linewidth = 0.3) +
   annotate("text", x = n_schema_cols + 1.7,
            y = (n_schema_regions + 1) / 2,
-           label = "i_total", hjust = 0, size = 2.0) +
+           label = "I_norm", hjust = 0, size = 2.0) +
   annotate("segment",
            x = (n_schema_cols + 1) / 2,
            xend = (n_schema_cols + 1) / 2,
@@ -210,7 +210,7 @@ pA_v2 <- ggplot() +
            arrow = arrow(length = unit(1.2, "mm"), type = "closed"),
            linewidth = 0.3) +
   annotate("text", x = (n_schema_cols + 1) / 2, y = ellipsis_y - 1.35,
-           label = "jsd", size = 2.0) +
+           label = "JSD_norm", size = 2.0) +
   coord_fixed(xlim = c(-3.4, n_schema_cols + 3.0),
               ylim = c(ellipsis_y - 1.7, bar_cls + 1.4),
               clip = "off") +
@@ -248,7 +248,7 @@ mk_our_umap <- function(em, label) {
           plot.margin = margin(0, 1, 0, 1, "mm"))
 }
 
-p_c_itotal <- mk_our_umap(win_umap$win_embeds$i_total,     "i_total")
+p_c_itotal <- mk_our_umap(win_umap$win_embeds$i_norm,     "i_norm")
 p_c_meth <- mk_our_umap(win_umap$win_embeds$methylation, "meth.")
 pC_v2 <- wrap_elements(full = (p_c_itotal + p_c_meth) +
                                 plot_layout(guides = "collect") &
@@ -259,10 +259,10 @@ pC_v2 <- wrap_elements(full = (p_c_itotal + p_c_meth) +
 grp <- meta$all_grp_meta
 
 ht_wide <- grp %>%
-  select(sub_type, annotation, cell_class, major_type, median_i_total) %>%
+  select(sub_type, annotation, cell_class, major_type, median_i_norm) %>%
   group_by(sub_type, annotation, cell_class, major_type) %>%
-  summarise(median_i_total = median(median_i_total, na.rm = TRUE), .groups = "drop") %>%
-  pivot_wider(names_from = annotation, values_from = median_i_total)
+  summarise(median_i_norm = median(median_i_norm, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(names_from = annotation, values_from = median_i_norm)
 
 mat <- ht_wide %>% select(-sub_type, -cell_class, -major_type) %>% as.matrix()
 rownames(mat) <- ht_wide$sub_type
@@ -279,7 +279,7 @@ col_fun_d <- colorRamp2(brk, c("navy", "white", "firebrick"))
 ```{r fe-panel-d-v2}
 ht_compact <- Heatmap(
   mat,
-  name = "median\ni_total",
+  name = "median\nI_norm",
   col = col_fun_d,
   row_split = ht_wide$cell_class,
   cluster_rows = TRUE,
@@ -316,14 +316,14 @@ if (!is.null(cell_df)) {
   cell_df$cell_class <- factor(cell_df$cell_class,
                                levels = names(ecker_cell_class_pal))
   pE_v2 <- ggplot(cell_df,
-                  aes(x = mean_meth, y = mean_i_total, color = cell_class)) +
+                  aes(x = mean_meth, y = mean_i_norm, color = cell_class)) +
     geom_point(size = 0.25, alpha = 0.6) +
     geom_smooth(aes(group = cell_class), method = "lm", se = FALSE,
                 linewidth = 0.35) +
     scale_color_manual(values = ecker_cell_class_pal) +
     facet_wrap(~ major_type, nrow = 3) +
     labs(x = "cell mean methylation",
-         y = expression("cell mean " * i[total])) +
+         y = expression("cell mean " * i[norm])) +
     guides(color = guide_legend(override.aes = list(size = 1.5, alpha = 1),
                                 nrow = 1)) +
     theme_ng(base_size = 7) +
@@ -377,19 +377,19 @@ if (!is.null(ve_long)) {
 ## sub_types from one cell_class) it can collapse to one.
 safe_r2 <- function(d) {
   if (length(unique(stats::na.omit(d$cell_class))) < 2) return(NA_real_)
-  summary(lm(median_i_total ~ cell_class, data = d))$r.squared
+  summary(lm(median_i_norm ~ cell_class, data = d))$r.squared
 }
 r2_by_ann <- grp %>%
   group_by(annotation) %>%
   summarise(r2 = safe_r2(cur_data()), .groups = "drop") %>%
   filter(!is.na(r2))
-write.csv(r2_by_ann, "ecker_fig_i_total_r2_by_cell_class.csv", row.names = FALSE)
+write.csv(r2_by_ann, "ecker_fig_i_norm_r2_by_cell_class.csv", row.names = FALSE)
 
 if (nrow(r2_by_ann) > 0) {
   pG_v2 <- ggplot(r2_by_ann, aes(x = reorder(annotation, r2), y = r2)) +
     geom_col(fill = "#0072B2") +
     coord_flip() +
-    labs(x = NULL, y = expression(R^2 * " (" * i[total] * " by cell class)")) +
+    labs(x = NULL, y = expression(R^2 * " (" * I[norm] * " by cell class)")) +
     theme_ng(base_size = 7) +
     theme(axis.text.y = element_text(size = 5.5),
           plot.margin = margin(0, 0, 0, 0, "mm"))
@@ -404,8 +404,8 @@ driver_df_ecker <- categorize_drivers(grp, "cell_class")
 write.csv(driver_df_ecker, "ecker_driver_sd_range.csv", row.names = FALSE)
 
 pH_v2 <- plot_driver_scatter(driver_df_ecker,
-                             x_label = "SD jsd (cell classes)",
-                             y_label = expression("SD " * i[total] * " (cell classes)")) +
+                             x_label = "SD JSD_norm (cell classes)",
+                             y_label = expression("SD " * I[norm] * " (cell classes)")) +
   guides(color = guide_legend(nrow = 1, title.position = "left"),
          shape = guide_legend(nrow = 1, title.position = "left")) +
   theme_ng(base_size = 7) +
@@ -462,7 +462,7 @@ file below renders the same matrix at a larger size for supplementary use.
 ```{r fe-heatmap-standalone, fig.width = 10, fig.height = 10}
 ht_full <- Heatmap(
   mat,
-  name = "median i_total",
+  name = "median I_norm",
   col = col_fun_d,
   row_split = ht_wide$cell_class,
   cluster_rows = TRUE,
@@ -481,7 +481,7 @@ ht_full <- Heatmap(
       major_type = list(title = "major type", ncol = 2)
     )
   ),
-  column_title = "median i_total per cell type and annotation"
+  column_title = "median I_norm per cell type and annotation"
 )
 
 draw(ht_full)
@@ -522,35 +522,35 @@ if (is.null(ann_bin) || ncol(ann_bin) == 0L) {
 # Legacy panels (kept for reference)
 
 ```{r fe-legacy-panels, fig.width = ng_fig_size(4, 2, panel_mm = 45)$w, fig.height = ng_fig_size(4, 2, panel_mm = 45)$h}
-var_class <- ent$i_total_long %>%
+var_class <- ent$i_norm_long %>%
   group_by(cell_class) %>%
-  summarise(iqr = IQR(i_total, na.rm = TRUE), .groups = "drop") %>%
+  summarise(iqr = IQR(i_norm, na.rm = TRUE), .groups = "drop") %>%
   arrange(desc(iqr)) %>%
   mutate(cell_class = factor(cell_class, levels = cell_class))
-write.csv(var_class, "ecker_fig_i_total_iqr_by_cell_class.csv", row.names = FALSE)
+write.csv(var_class, "ecker_fig_i_norm_iqr_by_cell_class.csv", row.names = FALSE)
 
 pe <- ggplot(var_class, aes(x = cell_class, y = iqr, fill = cell_class)) +
   geom_col(show.legend = FALSE) +
   scale_fill_manual(values = ecker_cell_class_pal) +
-  labs(x = "cell class", y = expression("IQR " * i[total])) +
+  labs(x = "cell class", y = expression("IQR " * I[norm])) +
   theme_ng(base_size = 8) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
 pf <- ggplot(r2_by_ann, aes(x = reorder(annotation, r2), y = r2)) +
   geom_col(fill = "#0072B2") +
   coord_flip() +
-  labs(x = NULL, y = expression(R^2 * " (" * i[total] * " by cell class)")) +
+  labs(x = NULL, y = expression(R^2 * " (" * I[norm] * " by cell class)")) +
   theme_ng(base_size = 8)
 
 ph <- plot_driver_scatter(driver_df_ecker,
-                          x_label = "SD jsd across cell classes",
-                          y_label = expression("SD " * i[total] * " across cell classes")) +
+                          x_label = "SD JSD_norm across cell classes",
+                          y_label = expression("SD " * I[norm] * " across cell classes")) +
   theme_ng(base_size = 8) +
   theme(legend.key.size = unit(2, "mm"),
         legend.text = element_text(size = 6),
         legend.title = element_text(size = 7))
 
-em_itotal_legacy <- win_umap$win_embeds[["i_total"]]
+em_itotal_legacy <- win_umap$win_embeds[["i_norm"]]
 if (!is.null(em_itotal_legacy)) {
   wins_df <- data.frame(
     umap1 = em_itotal_legacy$umap[, 1],
@@ -562,7 +562,7 @@ if (!is.null(em_itotal_legacy)) {
     scale_color_manual(values = ecker_cell_class_pal) +
     guides(color = guide_legend(override.aes = list(size = 2, alpha = 1))) +
     labs(x = "UMAP 1", y = "UMAP 2", color = "cell class",
-         title = "windows-based i_total UMAP (cells)") +
+         title = "windows-based i_norm UMAP (cells)") +
     theme_ng(base_size = 8)
 } else {
   pg <- NULL

@@ -14,6 +14,9 @@ versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `i_k` is plug-in mutual information minus `1 / (2 N ln 2)`.
+  `jsd` is plug-in JSD minus its sampling bias. Neither is clamped at zero.
+- `--min-pairs-per-feature` (default 10) sets the lag-1 pairs a cell needs.
 - Normalization moved into the binary. The workflow no longer recomputes the
   normalized scores in R: `workflow/scripts/score_adjust.R` is removed, and the
   eval scripts and report Rmds read amet's `i_norm`/`jsd_norm` columns directly.

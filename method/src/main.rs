@@ -123,6 +123,7 @@ fn main() -> Result<()> {
 
     let i_max_lag = cli.i_max_lag as usize;
     let min_n = cli.min_cpgs_per_feature;
+    let min_pairs = cli.min_pairs_per_feature;
 
     // Score cells in parallel. Each cell file is read once and scored against
     // every feature set; its cell_feature/pair_counts rows are formatted into a
@@ -187,7 +188,7 @@ fn main() -> Result<()> {
             let mut cf_buf: Vec<u8> = Vec::new();
             let mut pair_buf: Vec<u8> = Vec::new();
             for row in &rows {
-                write_cell_feature_row(&mut cf_buf, cell, row, min_n, i_max_lag)?;
+                write_cell_feature_row(&mut cf_buf, cell, row, min_n, min_pairs, i_max_lag)?;
                 write_pair_count_rows(&mut pair_buf, cell, row)?;
             }
 
@@ -195,7 +196,7 @@ fn main() -> Result<()> {
             guard.cf_writer.write_all(&cf_buf)?;
             guard.pair_writer.write_all(&pair_buf)?;
             for (feat_idx, row) in rows.iter().enumerate() {
-                if row.n_covered >= min_n {
+                if row.is_scored(min_n, min_pairs) {
                     let e = guard.agg.entry((feat_idx as u32, group_id)).or_default();
                     e.cov_sum += row.n_covered as u64;
                     e.n_cells += 1;
@@ -325,6 +326,7 @@ fn write_cell_feature_row(
     cell: &CellRow,
     row: &CellFeatureRow<'_>,
     min_n: u32,
+    min_pairs: u32,
     i_max_lag: usize,
 ) -> std::io::Result<()> {
     write!(
@@ -337,7 +339,7 @@ fn write_cell_feature_row(
         None => write!(w, "NA")?,
     }
     write!(w, "\t{}\t{}", row.n_zeros, row.n_ones)?;
-    if row.n_covered >= min_n {
+    if row.is_scored(min_n, min_pairs) {
         write!(w, "\t{:.6}", row.i_total_value)?;
         // i_norm: i_total normalized by k_max * H(mean_meth), NA outside the
         // allowed methylation range.
@@ -411,6 +413,12 @@ struct CellFeatureRow<'a> {
     i_total_value: f64,
     i_per_lag: Vec<f64>,
     pair_tables: Vec<PairCounts>,
+}
+
+impl CellFeatureRow<'_> {
+    fn is_scored(&self, min_cpgs: u32, min_pairs: u32) -> bool {
+        self.n_covered >= min_cpgs && self.pair_tables[0].total() >= min_pairs
+    }
 }
 
 fn write_headers(

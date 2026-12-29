@@ -6,9 +6,9 @@
 //! purpose-built so that:
 //!
 //!   - cells A and B (group g1) have mirror-image patterns 000111 vs 111000:
-//!     identical i_total, but jsd > 0 within the group.
+//!     identical i_total, and a higher jsd than group g2.
 //!   - cells C and D (group g2) have identical 010101 patterns:
-//!     identical i_total, jsd == 0 within the group.
+//!     identical i_total, and a jsd equal to minus its sampling bias.
 //!
 //! If amet's scoring math, parsers, or output format change, this test
 //! catches the drift. To regenerate the goldens after an intentional
@@ -85,6 +85,8 @@ fn snapshot_matches_golden() {
             manifest_path.to_str().unwrap(),
             "--output-prefix",
             prefix.to_str().unwrap(),
+            "--min-pairs-per-feature",
+            "1",
             "--min-cpgs-per-feature",
             "3",
             "--min-cells-per-group",

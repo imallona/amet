@@ -78,6 +78,8 @@ fn end_to_end_two_cells_one_feature_allc() {
             manifest.to_str().unwrap(),
             "--output-prefix",
             prefix.to_str().unwrap(),
+            "--min-pairs-per-feature",
+            "1",
             "--min-cpgs-per-feature",
             "3",
         ])
@@ -167,6 +169,8 @@ fn iid_cells_have_low_i_total_at_any_p() {
             manifest.to_str().unwrap(),
             "--output-prefix",
             prefix.to_str().unwrap(),
+            "--min-pairs-per-feature",
+            "1",
             "--min-cpgs-per-feature",
             "3",
             "--i-max-lag",
@@ -245,6 +249,8 @@ fn end_to_end_with_genome_flag() {
             manifest.to_str().unwrap(),
             "--output-prefix",
             prefix.to_str().unwrap(),
+            "--min-pairs-per-feature",
+            "1",
             "--min-cpgs-per-feature",
             "3",
         ])
@@ -343,6 +349,8 @@ fn mixed_chrom_naming_still_runs() {
             manifest.to_str().unwrap(),
             "--output-prefix",
             prefix.to_str().unwrap(),
+            "--min-pairs-per-feature",
+            "1",
             "--min-cpgs-per-feature",
             "3",
         ])
@@ -403,6 +411,8 @@ fn multi_features_writes_one_triplet_per_set() {
             manifest.to_str().unwrap(),
             "--output-prefix",
             prefix.to_str().unwrap(),
+            "--min-pairs-per-feature",
+            "1",
             "--min-cpgs-per-feature",
             "3",
         ])
@@ -555,6 +565,8 @@ fn feature_tsv_multi_feature_multi_group() {
             manifest.to_str().unwrap(),
             "--output-prefix",
             prefix.to_str().unwrap(),
+            "--min-pairs-per-feature",
+            "1",
             "--min-cpgs-per-feature",
             "3",
             "--min-cells-per-group",
@@ -654,6 +666,8 @@ fn i_norm_is_na_outside_allowed_methylation_range() {
             manifest.to_str().unwrap(),
             "--output-prefix",
             prefix.to_str().unwrap(),
+            "--min-pairs-per-feature",
+            "1",
             "--min-cpgs-per-feature",
             "3",
         ])

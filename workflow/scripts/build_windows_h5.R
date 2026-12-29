@@ -51,7 +51,7 @@ cat("Manifest cells:", n_cells, "\n")
 if (file.exists(opt$output)) file.remove(opt$output)
 h5createFile(opt$output)
 
-con <- pipe(sprintf("zcat %s", shQuote(opt$cell_feature)), open = "rt")
+con <- gzfile(opt$cell_feature, open = "rt")
 on.exit(close(con), add = TRUE)
 
 header <- readLines(con, n = 1L)
@@ -113,12 +113,12 @@ repeat {
   last_cid <- pending$cell_id[nrow(pending)]
   complete <- pending[cell_id != last_cid]
   pending <- pending[cell_id == last_cid]
-  for (cid in unique(complete$cell_id))
-    flush_cell(complete[cell_id == cid])
+  for (cell_rows in split(complete, by = "cell_id"))
+    flush_cell(cell_rows)
 }
 if (!is.null(pending) && nrow(pending) > 0L)
-  for (cid in unique(pending$cell_id))
-    flush_cell(pending[cell_id == cid])
+  for (cell_rows in split(pending, by = "cell_id"))
+    flush_cell(cell_rows)
 
 if (is.na(n_windows)) stop("no cells found in cell_feature input")
 

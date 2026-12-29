@@ -24,7 +24,7 @@ opt <- parse_args(OptionParser(option_list = list(
 df <- read.table(gzfile(opt$cell_feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
 df$shannon_marginal <- shannon_h(df$mean_meth)
-df <- df %>% filter(is.finite(i_total), is.finite(i_norm))
+df <- df %>% filter(is.finite(i_total))
 df$structure <- ifelse(grepl("^iid_", df$cell_id), "iid", "structured")
 
 agg <- df %>%
@@ -32,7 +32,7 @@ agg <- df %>%
     group_by(p_bin, structure) %>%
     summarise(mean_meth = mean(mean_meth),
               i_total = mean(i_total),
-              i_norm = mean(i_norm),
+              i_norm = mean(i_norm, na.rm = TRUE),
               `H(p)` = mean(shannon_marginal),
               .groups = "drop")
 
@@ -45,6 +45,7 @@ marginal_plot <- function(score_col, score_label) {
                        levels = c(score_label, "H(p)")),
         value = c(agg[[score_col]], agg[["H(p)"]])
     )
+    long <- long[is.finite(long$value), ]
     ggplot(long, aes(x = mean_meth, y = value, colour = structure,
                      linetype = score, shape = score)) +
         geom_line(linewidth = 0.4) +

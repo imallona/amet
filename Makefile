@@ -51,11 +51,7 @@ SNAKEMAKE := snakemake --use-conda --cores $(CORES) -p \
              --rerun-triggers mtime \
              --configfile $(DATASETS_CONFIG) --
 
-.PHONY: all simulations argelaguet crc ecker dryrun unlock clean help \
-        setup-barbara
-
-setup-barbara:
-	bash $(WORKFLOW_DIR)/scripts/internal/setup_barbara_links.sh
+.PHONY: all simulations argelaguet crc ecker dryrun unlock clean help
 
 all: simulations argelaguet crc ecker
 
@@ -81,6 +77,6 @@ unlock:
 	cd $(WORKFLOW_DIR) && bash -c '$(ACTIVATE) && snakemake --unlock'
 
 help:
-	@echo "Targets: all simulations argelaguet crc ecker dryrun unlock setup-barbara"
+	@echo "Targets: all simulations argelaguet crc ecker dryrun unlock"
 	@echo "Variables: MODE=$(MODE) CORES=$(CORES) ULIMIT_KB=$(ULIMIT_KB) CONDA_ENV=$(CONDA_ENV)"
 	@echo "Selected dataset config: $(DATASETS_CONFIG)"

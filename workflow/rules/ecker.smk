@@ -485,7 +485,7 @@ rule run_amet_on_ecker_windows:
 
 rule build_ecker_windows_h5:
     """Pivot amet's long windows cell_feature into an HDF5 store of
-    windows x cells i_total and meth matrices. Streams the input cell block
+    windows x cells i_total, i_norm and meth matrices. Streams the input cell block
     by cell block so peak memory stays near one cell."""
     conda:
         op.join("..", "envs", "r-tools.yml")

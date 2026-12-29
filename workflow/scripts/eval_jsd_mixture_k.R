@@ -13,12 +13,6 @@ opt <- parse_args(OptionParser(option_list = list(
     make_option("--output_prefix", type = "character")
 )))
 
-shannon_binary <- function(p) {
-    out <- numeric(length(p)); safe <- !is.na(p) & p > 0 & p < 1
-    out[safe] <- -p[safe] * log2(p[safe]) - (1 - p[safe]) * log2(1 - p[safe])
-    out[!safe] <- NA_real_; out
-}
-
 df <- read.table(gzfile(opt$feature), header = TRUE, sep = "\t",
                  na.strings = "NA", stringsAsFactors = FALSE)
 df$K <- as.integer(sub("K", "", df$group))

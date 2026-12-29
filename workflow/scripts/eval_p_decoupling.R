@@ -27,12 +27,6 @@ df <- read.table(gzfile(opt$cell_feature), header = TRUE, sep = "\t",
 df$condition <- sub("_seed[0-9]+$", "", df$cell_id)
 df$structure <- ifelse(grepl("^iid_", df$condition), "iid", "structured")
 
-shannon_binary <- function(p) {
-    out <- numeric(length(p)); safe <- !is.na(p) & p > 0 & p < 1
-    out[safe] <- -p[safe] * log2(p[safe]) - (1 - p[safe]) * log2(1 - p[safe])
-    out[!safe] <- NA_real_; out
-}
-
 agg <- df %>%
     filter(is.finite(i_total), is.finite(i_norm)) %>%
     group_by(condition, structure) %>%

@@ -7,6 +7,8 @@ versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Documentation pages at <https://imallona.github.io/amet/>.
+
 - Bismark coverage files (`.cov`) are read; the CpG reference sets the strand.
 - `cell_feature.tsv.gz` gains an `i_norm` column and `feature.tsv.gz` gains a
   `jsd_norm` column: the methylation-normalized within-cell and across-cell

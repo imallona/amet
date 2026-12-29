@@ -1,0 +1,20 @@
+site_name: amet
+site_description: Methylation heterogeneity within and across single cells
+repo_url: https://github.com/imallona/amet
+edit_uri: ""
+docs_dir: docs
+strict: true
+theme:
+  name: material
+  features:
+    - content.code.copy
+
+markdown_extensions:
+  - tables
+  - pymdownx.superfences
+
+nav:
+  - Run: index.md
+  - Outputs: outputs.md
+  - Flags: cli.md
+  - Scores: methods.md

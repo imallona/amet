@@ -1,13 +1,5 @@
-//! scNMT-seq cpg_level format.
-//!
-//! Columns (header row present): chr, pos, met_reads, nonmet_reads, rate.
-//!
-//! pos is the 1-based G position of the strand-collapsed CpG dinucleotide.
-//! amet uses the 0-based start of the C on the + strand, so the conversion is pos - 2:
-//!
-//!   genome:           ... C  G  ...
-//!   1-based:              N  N+1
-//!   amet pos = (N+1) - 2 = N - 1   (the C, 0-based)
+//! scNMT-seq cpg_level with header: chr, pos, met_reads, nonmet_reads, rate.
+//! pos is the 1-based G of the strand-collapsed CpG, so the 0-based C is pos - 2.
 
 use crate::MethCall;
 use crate::error::{AmetError, Result};

@@ -83,7 +83,6 @@ mod tests {
 
     #[test]
     fn binarize_crc_threshold() {
-        // CRC analysis used 0.1 fractional threshold.
         let c = MethCall {
             chrom_id: 0,
             pos: 100,

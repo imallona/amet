@@ -1,15 +1,5 @@
-//! allc / methylpy format.
-//!
-//! Columns: chr, pos (1-based), strand, context, mc, cov, methylated_flag.
-//!
-//! Per-strand records: + strand pos = 1-based position of the C; - strand pos = 1-based
-//! position of the C on - strand, which is the G at the same position on + strand.
-//!
-//! 0-based start of the CpG dinucleotide on + strand:
-//!   + strand: pos - 1
-//!   - strand: pos - 2
-//!
-//! Both strands map to the same 0-based start; mc and cov are summed across strands.
+//! allc (methylpy): chr, pos (1-based), strand, context, mc, cov, methylated_flag.
+//! 0-based CpG start is pos - 1 on +, pos - 2 on -; counts of both strands are summed.
 
 use crate::MethCall;
 use crate::error::{AmetError, Result};
@@ -112,7 +102,6 @@ mod tests {
 
     fn make_ref() -> CpgReference {
         // CpGs at 0-based starts 9, 19, 29 on chr1.
-        // C at 1-based pos 10 = 0-based 9; G at 1-based pos 11 is the same CpG.
         CpgReference {
             chrom_names: vec!["chr1".into()],
             chrom_id_of: [("chr1".into(), 0u32)].into_iter().collect(),
@@ -173,7 +162,6 @@ mod tests {
 
     #[test]
     fn includes_unmethylated_calls() {
-        // mc = 0 records (unmethylated CpGs) are required for entropy calculation.
         let f = write("chr1\t10\t+\tCGN\t0\t5\t0\n");
         let r = make_ref();
         let calls = read(f.path(), &r).unwrap();
@@ -230,7 +218,7 @@ mod tests {
 
     #[test]
     fn cgg_and_cgt_contexts_kept() {
-        // CG-prefixed contexts (CGA, CGC, CGG, CGT, CGN) are all CpG dinucleotides.
+        // Every CG-prefixed context is a CpG.
         let f = write(
             "chr1\t10\t+\tCGA\t1\t1\t1\n\
              chr1\t20\t+\tCGT\t1\t1\t1\n\

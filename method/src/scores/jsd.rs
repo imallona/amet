@@ -1,20 +1,9 @@
-//! Across-cell Jensen-Shannon divergence on per-cell L-mer histograms.
-//!
-//! Each cell contributes a 4-bin histogram of 2-mer counts at lag 1 within a feature.
-//! Cells with zero pair observations are excluded from the divergence.
-//!
-//! The plug-in JSD of n cells drawn from one distribution with K occupied bins is
-//! biased upward by (K - 1) / (2 ln 2) * (1 - 1/n) * mean(1 / N_i) bits, N_i being the
-//! pairs of cell i. `finish` subtracts that term and is not clamped at zero.
+//! Across-cell JSD = H(mean P_i) - mean H(P_i) in bits, P_i a cell's lag-1 2-mer histogram.
+//! Bias subtracted: (K - 1) / (2 ln 2) * (1 - 1/n) * mean(1 / N_i); K bins, n cells, N_i pairs.
 
 use crate::kmer::PairCounts;
 
-/// Streaming accumulator for multi-distribution JSD.
-///
-/// Folds one cell's lag-1 2-mer histogram at a time, so per-cell counts need
-/// not be retained for the whole group. Holds a running sum of normalised
-/// distributions and of per-cell entropies; both terms of the JSD are means
-/// over cells, so they accumulate exactly.
+/// Both JSD terms are means over cells, so running sums give the exact value.
 #[derive(Debug, Clone, Default)]
 pub struct JsdAccumulator {
     mixture_sum: [f64; 4],
@@ -24,8 +13,7 @@ pub struct JsdAccumulator {
 }
 
 impl JsdAccumulator {
-    /// Fold one cell's lag-1 2-mer counts. Cells with no pairs are ignored,
-    /// matching the non-empty filter in `multi_jsd`.
+    /// Cells with no pairs are ignored.
     pub fn add(&mut self, cell: &PairCounts) {
         let total = cell.total();
         if total == 0 {
@@ -42,7 +30,7 @@ impl JsdAccumulator {
         self.n += 1;
     }
 
-    /// Expected plug-in JSD when all cells share one 2-mer distribution.
+    /// Expected plug-in JSD when all cells share one distribution.
     pub fn sampling_bias(&self) -> f64 {
         if self.n < 2 {
             return 0.0;
@@ -54,8 +42,7 @@ impl JsdAccumulator {
             * (self.inverse_pairs_sum / n)
     }
 
-    /// Plug-in JSD minus its sampling bias. Can be negative. Returns 0 with fewer
-    /// than 2 non-empty cells.
+    /// Plug-in JSD minus sampling bias; can be negative, 0 with fewer than 2 non-empty cells.
     pub fn finish(&self) -> f64 {
         if self.n < 2 {
             return 0.0;
@@ -63,8 +50,7 @@ impl JsdAccumulator {
         self.plug_in() - self.sampling_bias()
     }
 
-    /// Plug-in JSD = H(mean P_i) - mean H(P_i). Returns 0 with fewer than 2
-    /// non-empty cells.
+    /// H(mean P_i) - mean H(P_i); 0 with fewer than 2 non-empty cells.
     pub fn plug_in(&self) -> f64 {
         if self.n < 2 {
             return 0.0;
@@ -81,11 +67,7 @@ impl JsdAccumulator {
     }
 }
 
-/// Plug-in multi-distribution JSD (in bits, using log base 2).
-///
-/// JSD(P_1, ..., P_n) = H(mean P_i) - mean H(P_i).
-///
-/// Returns 0 when fewer than 2 cells have non-zero histograms.
+/// Plug-in JSD in bits; 0 with fewer than 2 non-empty cells.
 pub fn multi_jsd(per_cell: &[PairCounts]) -> f64 {
     let mut acc = JsdAccumulator::default();
     for cell in per_cell {
@@ -123,7 +105,6 @@ mod tests {
 
     #[test]
     fn maximally_divergent_cells_give_max_jsd() {
-        // Two cells, each entirely on a different bin.
         let cells = vec![pc(10, 0, 0, 0), pc(0, 10, 0, 0)];
         let j = multi_jsd(&cells);
         // H(mix) = H({0.5, 0.5, 0, 0}) = 1; H_avg = 0; JSD = 1 bit.
@@ -165,8 +146,6 @@ mod tests {
 
     #[test]
     fn accumulator_matches_multi_jsd() {
-        // The streaming accumulator must yield bit-identical results to the
-        // slice-based multi_jsd, since the workflow relies on the streaming path.
         let cases: Vec<Vec<PairCounts>> = vec![
             vec![pc(10, 10, 10, 10), pc(20, 20, 20, 20), pc(5, 5, 5, 5)],
             vec![pc(50, 25, 15, 10), pc(10, 15, 25, 50), pc(0, 0, 0, 0)],

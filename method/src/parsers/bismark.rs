@@ -1,17 +1,5 @@
-//! Bian scTrioSeq2 singleC format (Bismark-derived per-cytosine table).
-//!
-//! Header row present:
-//!   #Chr  Pos  Ref  Chain  Total  Met  UnMet  MetRate  Ref_context  Type
-//!
-//! Pos is 1-based; Chain is `+` or `-`; Type is `CpG` / `CHG` / `CHH`.
-//! Per-strand records: + strand pos = 1-based C position; - strand pos = 1-based
-//! position of the C on - strand, which is the G at the same position on +
-//! strand. Both strands map to the same 0-based start of the CpG dinucleotide
-//! on + strand:
-//!     + strand: pos - 1
-//!     - strand: pos - 2
-//!
-//! mc = Met (col 6); cov = Total (col 5). CHG / CHH rows are dropped.
+//! scTrioSeq2 singleC: #Chr Pos Ref Chain Total Met UnMet MetRate Ref_context Type.
+//! Pos is 1-based; CpG start is Pos - 1 on +, Pos - 2 on -; strands summed, CHG and CHH dropped.
 
 use crate::MethCall;
 use crate::error::{AmetError, Result};

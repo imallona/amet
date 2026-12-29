@@ -4,10 +4,7 @@ use std::collections::HashMap;
 use std::io::BufRead;
 use std::path::Path;
 
-/// All CpG positions in the genome, indexed by chromosome.
-///
-/// `chrom_id_of` maps a chromosome name to a numeric ID; `chrom_names` is the inverse.
-/// `positions[chrom_id]` is a sorted ascending vector of 0-based CpG start positions on that chromosome.
+/// `positions[chrom_id]` holds the sorted 0-based CpG starts of a chromosome.
 #[derive(Debug, Clone, Default)]
 pub struct CpgReference {
     pub chrom_names: Vec<String>,
@@ -24,22 +21,18 @@ impl CpgReference {
         &self.chrom_names[id as usize]
     }
 
-    /// Whether `pos` is the 0-based start of a CpG on the chromosome.
     pub fn contains(&self, chrom_id: u32, pos: u64) -> bool {
         self.positions[chrom_id as usize]
             .binary_search(&pos)
             .is_ok()
     }
 
-    /// Number of CpGs on a chromosome.
     pub fn n_cpgs(&self, chrom_id: u32) -> usize {
         self.positions[chrom_id as usize].len()
     }
 }
 
-/// Read a CpG reference from a TSV file with two columns: chromosome name and 0-based position.
-/// Lines may optionally start with a '#' comment marker (skipped). The file must be sorted by
-/// (chrom, pos); we verify this and error on violation.
+/// TSV of chrom and 0-based pos, sorted by (chrom, pos), else an error; '#' lines are skipped.
 pub fn read_cpg_reference(path: &Path) -> Result<CpgReference> {
     let reader = open_read(path)?;
     let mut chrom_names: Vec<String> = Vec::new();
@@ -80,10 +73,7 @@ pub fn read_cpg_reference(path: &Path) -> Result<CpgReference> {
                 let id = chrom_names.len() as u32;
                 chrom_names.push(chrom.to_string());
                 chrom_id_of.insert(chrom.to_string(), id);
-                // Register the other prefix convention so lookups work whether
-                // the caller uses `19` or `chr19`. The canonical name in
-                // chrom_names (and therefore in output) is whatever the
-                // reference used.
+                // Both `19` and `chr19` resolve; output keeps the reference's name.
                 if let Some(stripped) = chrom.strip_prefix("chr") {
                     if !stripped.is_empty() && !chrom_id_of.contains_key(stripped) {
                         chrom_id_of.insert(stripped.to_string(), id);
@@ -169,21 +159,19 @@ mod tests {
 
     #[test]
     fn lookup_handles_chr_prefix_either_way() {
-        // Reference uses UCSC naming. Lookups must succeed for Ensembl-style names too.
         let f = write("chr1\t100\nchr19\t200\n");
         let r = read_cpg_reference(f.path()).unwrap();
         assert_eq!(r.chrom_id("chr1"), Some(0));
         assert_eq!(r.chrom_id("1"), Some(0));
         assert_eq!(r.chrom_id("chr19"), Some(1));
         assert_eq!(r.chrom_id("19"), Some(1));
-        // Canonical names in output stay UCSC-style.
+        // Output keeps the reference's names.
         assert_eq!(r.chrom_name(0), "chr1");
         assert_eq!(r.chrom_name(1), "chr19");
     }
 
     #[test]
     fn lookup_handles_ensembl_reference_too() {
-        // Reference uses Ensembl naming. Lookups must succeed for UCSC-style names too.
         let f = write("1\t100\n19\t200\n");
         let r = read_cpg_reference(f.path()).unwrap();
         assert_eq!(r.chrom_id("1"), Some(0));

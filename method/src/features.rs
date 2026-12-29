@@ -4,10 +4,7 @@ use crate::reference::CpgReference;
 use std::io::BufRead;
 use std::path::Path;
 
-/// One BED feature, with its CpG range looked up against the reference.
-///
-/// `cpg_start_idx..cpg_end_idx` is the half-open index range into
-/// `CpgReference.positions[chrom_id]` of CpGs falling inside this feature.
+/// `cpg_start_idx..cpg_end_idx` is a half-open range into `CpgReference.positions[chrom_id]`.
 #[derive(Debug, Clone)]
 pub struct Feature {
     pub feature_id: String,
@@ -18,9 +15,8 @@ pub struct Feature {
     pub cpg_end_idx: usize,
 }
 
-/// Read a BED file. The 4th column is used as `feature_id` if present, otherwise
-/// `chrom:start-end`. Features whose chromosome is not in the reference are skipped
-/// with a stderr warning.
+/// Column 4 is the feature_id, else `chrom:start-end`.
+/// Features on chromosomes absent from the reference are skipped with a warning.
 pub fn read_features(path: &Path, reference: &CpgReference) -> Result<Vec<Feature>> {
     let reader = open_read(path)?;
     let mut features = Vec::new();

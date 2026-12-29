@@ -1,21 +1,5 @@
-//! End-to-end regression test against checked-in golden outputs.
-//!
-//! Runs amet against the fixture in tests/snapshot/data/ and asserts the
-//! resulting cell_feature.tsv and feature.tsv match tests/snapshot/golden/
-//! byte-for-byte. The fixture is small (4 cells, 1 feature, 6 CpGs) and
-//! purpose-built so that:
-//!
-//!   - cells A and B (group g1) have mirror-image patterns 000111 vs 111000:
-//!     identical i_total, and a higher jsd than group g2.
-//!   - cells C and D (group g2) have identical 010101 patterns:
-//!     identical i_total, and a jsd equal to minus its sampling bias.
-//!
-//! If amet's scoring math, parsers, or output format change, this test
-//! catches the drift. To regenerate the goldens after an intentional
-//! change, run with `UPDATE_SNAPSHOTS=1 cargo test snapshot`.
-//!
-//! The fixture and goldens live next to this file so they ship with the
-//! repo and run identically in CI without external data.
+//! Compares the outputs for tests/snapshot/data with tests/snapshot/golden.
+//! Regenerate the goldens with `UPDATE_SNAPSHOTS=1 cargo test snapshot`.
 
 use flate2::read::MultiGzDecoder;
 use std::fs;
@@ -44,8 +28,7 @@ fn snapshot_matches_golden() {
     let fix = fixture_root();
     let work = tempdir().unwrap();
 
-    // Copy the FASTA into the workdir so the .cpg sidecar is created in
-    // the tempdir, not in the checked-in fixture.
+    // The .cpg sidecar must land in the tempdir, not in the fixture.
     let fa_src = fix.join("data/tiny.fa");
     let fa = work.path().join("tiny.fa");
     fs::copy(&fa_src, &fa).unwrap();
@@ -53,7 +36,6 @@ fn snapshot_matches_golden() {
     let bed = fix.join("data/features.bed");
     let cells_dir = fix.join("data");
 
-    // Manifest with absolute paths to the fixture cell files.
     let manifest_path = work.path().join("cells.tsv");
     let mut manifest = fs::File::create(&manifest_path).unwrap();
     writeln!(manifest, "cell_id\tgroup\tpath").unwrap();
@@ -116,12 +98,7 @@ fn snapshot_matches_golden() {
     let cf_golden = fs::read_to_string(&cf_golden_path).unwrap();
     let feat_golden = fs::read_to_string(&feat_golden_path).unwrap();
 
-    // amet scores cells in parallel and writes cell_feature/pair_counts rows in
-    // a cell-interleaved order that depends on thread scheduling, so the row
-    // *set* is the stable thing, not the line order. Compare with the header
-    // pinned and the data rows sorted; this still catches any value, schema, or
-    // formatting drift. (feature.tsv is already written sorted, so this is a
-    // no-op for it.)
+    // Row order depends on thread scheduling, so data rows are compared sorted.
     assert_eq!(
         normalize(&cf_actual),
         normalize(&cf_golden),
@@ -138,9 +115,7 @@ fn snapshot_matches_golden() {
     );
 }
 
-/// Keep the header as the first line, sort the data rows. Lets the comparison
-/// ignore the (thread-scheduling dependent) row order while still catching any
-/// change to the row contents.
+/// Header first, data rows sorted.
 fn normalize(s: &str) -> String {
     let mut lines: Vec<&str> = s.lines().collect();
     if lines.len() > 1 {

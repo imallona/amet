@@ -1,6 +1,4 @@
-//! End-to-end smoke tests that exercise the CLI binary on tiny synthetic inputs.
-//!
-//! Running `cargo test --test integration` builds the binary if needed.
+//! Runs the CLI binary on small synthetic inputs.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -8,7 +6,6 @@ use std::process::Command;
 use tempfile::tempdir;
 
 fn binary_path() -> PathBuf {
-    // CARGO_BIN_EXE_amet is set by Cargo when running integration tests.
     PathBuf::from(env!("CARGO_BIN_EXE_amet"))
 }
 
@@ -23,17 +20,16 @@ fn write_file(dir: &std::path::Path, name: &str, content: &str) -> PathBuf {
 fn end_to_end_two_cells_one_feature_allc() {
     let dir = tempdir().unwrap();
 
-    // CpG reference: 6 CpGs at 0-based positions 9, 19, 29, 39, 49, 59 on chr1.
+    // Six CpGs on chr1 at 0-based 9, 19, 29, 39, 49, 59.
     let cpgs = write_file(
         dir.path(),
         "cpgs.tsv",
         "chr1\t9\nchr1\t19\nchr1\t29\nchr1\t39\nchr1\t49\nchr1\t59\n",
     );
 
-    // Feature covers all 6.
     let bed = write_file(dir.path(), "feat.bed", "chr1\t0\t100\tregion1\n");
 
-    // Cell A: alternating 010101.
+    // 010101
     let cell_a = write_file(
         dir.path(),
         "cellA.allc.tsv",
@@ -45,7 +41,7 @@ fn end_to_end_two_cells_one_feature_allc() {
          chr1\t60\t+\tCGN\t1\t1\t1\n",
     );
 
-    // Cell B: shuffled 011010.
+    // 011010
     let cell_b = write_file(
         dir.path(),
         "cellB.allc.tsv",
@@ -92,7 +88,6 @@ fn end_to_end_two_cells_one_feature_allc() {
     assert!(cf_path.exists(), "cell_feature output missing");
     assert!(feat_path.exists(), "feature output missing");
 
-    // Decompress and inspect the cell_feature output.
     let cf_content = read_gz(&cf_path);
     let lines: Vec<&str> = cf_content.lines().collect();
     assert_eq!(lines.len(), 3, "header + 2 cells, got {}", lines.len());
@@ -100,9 +95,7 @@ fn end_to_end_two_cells_one_feature_allc() {
     assert!(header.contains("i_total"));
     assert!(header.contains("i_1"));
 
-    // The 010101 cell should have higher i_total than the 011010 cell.
-    // Rows are looked up by cell_id (column 0): cell_feature row order is
-    // cell-interleaved and not guaranteed to follow the manifest.
+    // Looked up by cell_id: cell_feature row order is not the manifest order.
     let i_total_col = header.split('\t').position(|h| h == "i_total").unwrap();
     let score_of = |cell_id: &str| -> f64 {
         let row = lines[1..]
@@ -120,7 +113,6 @@ fn end_to_end_two_cells_one_feature_allc() {
         b_score
     );
 
-    // Feature output should have one row for group g1.
     let feat_content = read_gz(&feat_path);
     let feat_lines: Vec<&str> = feat_content.lines().collect();
     assert_eq!(feat_lines.len(), 2);
@@ -130,10 +122,6 @@ fn end_to_end_two_cells_one_feature_allc() {
 
 #[test]
 fn iid_cells_have_low_i_total_at_any_p() {
-    // Synthesize cells whose calls are independent draws at marginal p ~ 0.5
-    // and verify i_total is small. We approximate by a deterministic balanced sequence
-    // with no comethylation: 000111000111 (low lag-1 MI when shuffled, but 010011000110
-    // is closer to iid).
     let dir = tempdir().unwrap();
 
     let cpgs = (0..30)
@@ -142,7 +130,7 @@ fn iid_cells_have_low_i_total_at_any_p() {
     let cpg_path = write_file(dir.path(), "cpgs.tsv", &cpgs);
     let bed = write_file(dir.path(), "feat.bed", "chr1\t0\t1000\tr\n");
 
-    // Pseudo-iid sequence: 30 bits with p = 0.5, no obvious adjacent correlation.
+    // 30 bits at p = 0.5 without obvious adjacent correlation.
     let bits = [
         1u8, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1,
     ];
@@ -187,7 +175,7 @@ fn iid_cells_have_low_i_total_at_any_p() {
     let i_total_col = header.split('\t').position(|h| h == "i_total").unwrap();
     let i_total: f64 = row[i_total_col].parse().unwrap();
 
-    // Sanity check rather than strict bound: small finite sample, MM correction adds noise.
+    // Loose bound: the sample is small.
     assert!(
         i_total < 1.5,
         "expected pseudo-iid sequence to have low I_total, got {}",
@@ -206,8 +194,7 @@ fn read_gz(path: &std::path::Path) -> String {
 
 #[test]
 fn end_to_end_with_genome_flag() {
-    // FASTA -> amet derives the CpG index, writes <fasta>.cpg, then runs.
-    // Six CpGs on chr1 at positions 9, 19, 29, 39, 49, 59 (0-based).
+    // Six CpGs on chr1 at 0-based 9, 19, 29, 39, 49, 59.
     let dir = tempdir().unwrap();
     let mut fa = String::from(">chr1\n");
     for i in 0..60 {
@@ -258,7 +245,6 @@ fn end_to_end_with_genome_flag() {
         .expect("running amet binary");
     assert!(status.success(), "amet exited with non-zero status");
 
-    // The CpG index sidecar must exist next to the FASTA.
     let mut cpg_index = fa_path.clone();
     let mut s = cpg_index.into_os_string();
     s.push(".cpg");
@@ -305,7 +291,7 @@ fn cli_rejects_both_genome_and_cpg_reference() {
 
 #[test]
 fn mixed_chrom_naming_still_runs() {
-    // UCSC-style FASTA (chr1) but Ensembl-style cell + BED (1). Should resolve transparently.
+    // The FASTA names chr1; the cell file and the BED name 1.
     let dir = tempdir().unwrap();
     let mut fa = String::from(">chr1\n");
     for i in 0..60 {
@@ -320,9 +306,7 @@ fn mixed_chrom_naming_still_runs() {
     }
     fa.push('\n');
     let fa_path = write_file(dir.path(), "tiny.fa", &fa);
-    // BED uses Ensembl naming.
     let bed = write_file(dir.path(), "feat.bed", "1\t0\t100\tregion1\n");
-    // Cell allc uses Ensembl naming.
     let cell = write_file(
         dir.path(),
         "cellA.allc.tsv",
@@ -367,8 +351,6 @@ fn mixed_chrom_naming_still_runs() {
 
 #[test]
 fn multi_features_writes_one_triplet_per_set() {
-    // Two BEDs over the same cells, scored in one cell-read pass.
-    // Each BED gets its own output triplet keyed by basename.
     let dir = tempdir().unwrap();
 
     let cpgs = write_file(
@@ -377,9 +359,9 @@ fn multi_features_writes_one_triplet_per_set() {
         "chr1\t9\nchr1\t19\nchr1\t29\nchr1\t39\nchr1\t49\nchr1\t59\n",
     );
 
-    // BED 1: one region named "prom_a" over CpGs 1..3.
+    // CpGs 1 to 3.
     let bed_prom = write_file(dir.path(), "prom.bed", "chr1\t0\t35\tprom_a\n");
-    // BED 2: one region named "enh_a" over CpGs 4..6.
+    // CpGs 4 to 6.
     let bed_enh = write_file(dir.path(), "enh.bed", "chr1\t35\t100\tenh_a\n");
 
     let cell = write_file(
@@ -420,7 +402,6 @@ fn multi_features_writes_one_triplet_per_set() {
         .expect("running amet binary");
     assert!(status.success(), "amet exited with non-zero status");
 
-    // Each set must have its own triplet, suffixed with the BED stem.
     let prom_cf = dir.path().join("run.prom.cell_feature.tsv.gz");
     let prom_feat = dir.path().join("run.prom.feature.tsv.gz");
     let prom_pair = dir.path().join("run.prom.pair_counts.tsv.gz");
@@ -433,12 +414,11 @@ fn multi_features_writes_one_triplet_per_set() {
         assert!(p.exists(), "expected output {} to exist", p.display());
     }
 
-    // Single-features output paths must NOT exist (no fallback bleed-through).
+    // No unsuffixed outputs.
     assert!(!dir.path().join("run.cell_feature.tsv.gz").exists());
     assert!(!dir.path().join("run.feature.tsv.gz").exists());
     assert!(!dir.path().join("run.pair_counts.tsv.gz").exists());
 
-    // Each set sees only its own feature id.
     let prom_cf_text = read_gz(&prom_cf);
     let enh_cf_text = read_gz(&enh_cf);
     assert!(prom_cf_text.contains("prom_a"));
@@ -449,8 +429,7 @@ fn multi_features_writes_one_triplet_per_set() {
 
 #[test]
 fn cli_rejects_zero_i_max_lag() {
-    // --i-max-lag 0 leaves pair_tables empty, which would later panic on JSD aggregation.
-    // The CLI is the right place to reject this; assert the binary exits non-zero.
+    // With no lags the JSD aggregation would panic.
     let dir = tempdir().unwrap();
     let cpgs = write_file(dir.path(), "cpgs.tsv", "chr1\t9\n");
     let bed = write_file(dir.path(), "f.bed", "chr1\t0\t100\tx\n");
@@ -479,7 +458,6 @@ fn cli_rejects_zero_i_max_lag() {
 
 #[test]
 fn multi_features_rejects_duplicate_basenames() {
-    // Two BEDs whose basenames collapse to the same label must be rejected.
     let dir = tempdir().unwrap();
     let cpgs = write_file(dir.path(), "cpgs.tsv", "chr1\t9\n");
     let sub = dir.path().join("sub");
@@ -511,10 +489,7 @@ fn multi_features_rejects_duplicate_basenames() {
 
 #[test]
 fn feature_tsv_multi_feature_multi_group() {
-    // Two features in one BED, four cells across two groups. Exercises the
-    // per-(feature index, group id) aggregate keying: each feature must get
-    // its own feature.tsv row per group, correctly labelled, with no
-    // cross-contamination between features.
+    // Two features in one BED, four cells in two groups.
     let dir = tempdir().unwrap();
 
     // 12 CpGs at 0-based positions 9, 19, ..., 119 on chr1.
@@ -603,7 +578,6 @@ fn feature_tsv_multi_feature_multi_group() {
     );
     let rows: Vec<Vec<&str>> = lines[1..].iter().map(|l| l.split('\t').collect()).collect();
 
-    // Sorted by (feature_id, group): featA/g1, featA/g2, featB/g1, featB/g2.
     let expect = [
         ("featA", "g1"),
         ("featA", "g2"),
@@ -616,8 +590,6 @@ fn feature_tsv_multi_feature_multi_group() {
         assert_eq!(rows[i][ncells], "2", "row {} n_cells", i);
     }
 
-    // featA is all-unmethylated, featB all-methylated. If the feature-index
-    // keying were wrong, these per-feature means would be swapped or merged.
     for row in &rows[0..2] {
         let m: f64 = row[meth].parse().unwrap();
         assert!(m < 0.5, "featA mean_meth_mean should be ~0, got {}", m);
@@ -630,9 +602,7 @@ fn feature_tsv_multi_feature_multi_group() {
 
 #[test]
 fn i_norm_is_na_outside_allowed_methylation_range() {
-    // A fully methylated cell has mean_meth = 1.0, outside the [0.1, 0.9)
-    // allowed methylation range, so i_norm must be NA even though i_total is a
-    // number.
+    // mean_meth = 1.0 is outside [0.1, 0.9).
     let dir = tempdir().unwrap();
     let cpgs = write_file(
         dir.path(),

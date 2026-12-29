@@ -1,16 +1,10 @@
-//! Per-cell pair counting at fixed lag.
-//!
-//! For a feature, the cell's calls are placed onto the reference's CpG positions. Only
-//! observed positions are kept in a compact list, sorted by reference-CpG index. A pair
-//! (X_i, X_{i+k}) at lag k is counted only when both reference positions i and i+k inside
-//! the feature are observed in this cell.
+//! Per-cell pair counts at fixed lag, the lag counted in reference CpGs.
+//! A pair (X_i, X_{i+k}) counts only when reference CpGs i and i+k are both observed.
 
 use crate::MethCall;
 use crate::features::Feature;
 use crate::reference::CpgReference;
 
-/// One observed methylation call inside a feature, addressed by the reference-CpG index
-/// and the genomic position of the C on the + strand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Observation {
     pub ref_idx: u32,
@@ -18,7 +12,7 @@ pub struct Observation {
     pub pos: u64,
 }
 
-/// Per-cell observations for a feature, sorted by `ref_idx` ascending.
+/// `observed` is sorted by `ref_idx`.
 pub struct CellWindow<'a> {
     pub feature: &'a Feature,
     pub observed: Vec<Observation>,
@@ -38,8 +32,7 @@ impl<'a> CellWindow<'a> {
     }
 }
 
-/// Counts of (X_i, X_{i+k}) pairs across all valid positions in a feature for one cell.
-/// Index: 2*x_i + x_{i+k}.
+/// Indexed by 2 * x_i + x_{i+k}.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PairCounts {
     pub counts: [u32; 4],
@@ -57,7 +50,7 @@ impl PairCounts {
     }
 }
 
-/// Marginal counts of single positions used for I_k. Stored as [count_of_0, count_of_1].
+/// [count of 0, count of 1].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MarginalCounts {
     pub counts: [u32; 2],
@@ -74,11 +67,7 @@ impl MarginalCounts {
     }
 }
 
-/// Build the per-feature observation list for one cell.
-///
-/// `calls` must be sorted by (chrom_id, pos). The function aligns them to the reference
-/// positions in the feature's `cpg_start_idx..cpg_end_idx` range and emits one entry per
-/// observed CpG that passes the binarization filter.
+/// `calls` must be sorted by (chrom_id, pos).
 pub fn build_window<'a>(
     feature: &'a Feature,
     reference: &'a CpgReference,
@@ -130,8 +119,7 @@ pub fn build_window<'a>(
     CellWindow { feature, observed }
 }
 
-/// Count (X_i, X_{i+k}) pairs at a single lag k. Pairs whose genomic distance exceeds
-/// `max_distance` are skipped; pass 0 to disable the cap.
+/// `max_distance` is in bp; 0 means no cap.
 pub fn pair_counts(window: &CellWindow, lag: usize, max_distance: u64) -> PairCounts {
     let mut pc = PairCounts::default();
     let obs = &window.observed;
@@ -158,14 +146,8 @@ pub fn pair_counts(window: &CellWindow, lag: usize, max_distance: u64) -> PairCo
     pc
 }
 
-/// Count pairs at every lag in 1..=k_max in a single sweep over observed pairs.
-/// Breaks the inner walk as soon as the lag exceeds k_max or the genomic distance
-/// exceeds `max_distance` (0 disables the cap). Returns a `Vec` of length `k_max`,
-/// where index `k - 1` holds the table for lag k.
-///
-/// Cost is O(n_observed * local_neighbours_within_k_max), independent of the feature's
-/// total CpG count. This is the hot path for large features such as heterochromatin
-/// blocks where most reference CpGs are not observed in a given single cell.
+/// Index k - 1 holds lag k. `max_distance` is in bp; 0 means no cap.
+/// Cost grows with the observed CpGs, not with the CpGs of the feature.
 pub fn pair_counts_all_lags(
     window: &CellWindow,
     k_max: usize,
@@ -194,7 +176,6 @@ pub fn pair_counts_all_lags(
     out
 }
 
-/// Marginal counts over all observed positions in the window.
 pub fn marginal_counts(window: &CellWindow) -> MarginalCounts {
     let mut mc = MarginalCounts::default();
     for o in &window.observed {
@@ -547,8 +528,6 @@ mod tests {
 
     #[test]
     fn pair_counts_all_lags_matches_single_lag() {
-        // Five observations spanning ref indices 0..5; cross-check the multi-lag sweep
-        // against repeated single-lag calls.
         let r = ref3();
         let f = feat_full();
         let calls = vec![
@@ -599,9 +578,7 @@ mod tests {
         }
     }
 
-    /// Brute-force reference implementation against which the optimized sweep is checked.
-    /// Mirrors the pre-rewrite dense-window algorithm: walk every reference slot, treat
-    /// unobserved slots as gaps, and emit one PairCounts per lag.
+    /// Walks every reference slot; unobserved slots are gaps.
     fn brute_force_pair_counts(
         feature_len: usize,
         slot_value: &[Option<u8>],
@@ -628,7 +605,7 @@ mod tests {
         out
     }
 
-    /// xorshift32 — deterministic, no external rng dependency, good enough for tests.
+    /// xorshift32.
     fn rng_next(state: &mut u32) -> u32 {
         let mut x = *state;
         x ^= x << 13;
@@ -640,11 +617,9 @@ mod tests {
 
     #[test]
     fn pair_counts_all_lags_matches_brute_force_random() {
-        // Stress test: 200 reference CpGs, irregular spacing, ~30% observed, varying
-        // values. Run several seeds and several max_distance settings.
+        // 200 reference CpGs, irregular spacing, about 30% observed.
         let feature_len = 200usize;
         let mut positions = Vec::with_capacity(feature_len);
-        // Irregular but monotonic positions so max_distance has bite.
         let mut p = 100u64;
         let mut spacing_state = 0xdead_beef_u32;
         for _ in 0..feature_len {
@@ -674,8 +649,6 @@ mod tests {
 
         for seed in [1u32, 42, 9999, 0x5a5a5a5a] {
             let mut state = seed;
-            // Build synthetic dense slot arrays (Option<u8> per reference slot),
-            // and the matching sorted MethCall list for build_window.
             let mut slot_value: Vec<Option<u8>> = vec![None; feature_len];
             let mut calls: Vec<MethCall> = Vec::new();
             for i in 0..feature_len {
@@ -704,7 +677,6 @@ mod tests {
                         want[k - 1].counts,
                     );
                 }
-                // Also check the single-lag pair_counts API matches the multi-lag sweep.
                 for k in 1..=k_max {
                     let single = pair_counts(&window, k, md);
                     assert_eq!(

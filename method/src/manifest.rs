@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
-/// One row of the manifest TSV. `extra` carries any non-required columns by name.
+/// `extra` holds every column other than cell_id, path, group and format.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CellRow {
     pub cell_id: String,
@@ -14,11 +14,7 @@ pub struct CellRow {
     pub extra: HashMap<String, String>,
 }
 
-/// Parse a tab-separated manifest with required columns `cell_id`, `path`,
-/// optional column `group` (default "all"), optional column `format`, and any
-/// number of extra columns that are passed through verbatim.
-///
-/// `group_column` chooses which column to read as the group; default "group".
+/// Requires columns cell_id and path; without a group column all cells get group "all".
 pub fn read_manifest(path: &Path, group_column: &str) -> Result<Vec<CellRow>> {
     let reader = open_read(path)?;
     let mut lines = reader.lines();

@@ -52,8 +52,7 @@ fn main() -> Result<()> {
         return Err(anyhow!("--features is required"));
     }
 
-    // Resolve per-set labels and check uniqueness up front so we fail before
-    // reading feature BEDs and creating per-set outputs.
+    // Checked before any output is created.
     let labels: Vec<String> = cli.features.iter().map(|p| features_label(p)).collect();
     {
         let mut seen: HashSet<&str> = HashSet::new();
@@ -111,9 +110,7 @@ fn main() -> Result<()> {
     let manifest = read_manifest(cells_path, &cli.group_column).context("reading manifest")?;
     eprintln!("[amet] cells: {}", manifest.len());
 
-    // Intern group labels: the per-row aggregate key becomes two integers
-    // (feature index, group id) instead of two freshly allocated strings.
-    // A run has only a handful of distinct groups, so a linear scan is fine.
+    // Group ids keep the aggregate keys integer; groups are few, so a linear scan.
     let mut group_names: Vec<String> = Vec::new();
     for cell in &manifest {
         if !group_names.iter().any(|g| g == &cell.group) {
@@ -125,13 +122,8 @@ fn main() -> Result<()> {
     let min_n = cli.min_cpgs_per_feature;
     let min_pairs = cli.min_pairs_per_feature;
 
-    // Score cells in parallel. Each cell file is read once and scored against
-    // every feature set; its cell_feature/pair_counts rows are formatted into a
-    // thread-local buffer, then a brief per-set lock flushes the buffer and
-    // folds the streaming aggregates. Nothing accumulates across cells, so peak
-    // memory stays near `threads * one (cell, set) batch`. cell_feature and
-    // pair_counts row order is therefore cell-interleaved; consumers key by
-    // cell_id, and feature.tsv below is written in a sorted order.
+    // Each cell file is read once and scored against every feature set. Rows are
+    // written per cell, so cell_feature and pair_counts row order is cell-interleaved.
     manifest.par_iter().try_for_each(|cell| -> Result<()> {
         let format = match cell.format.as_deref() {
             Some(s) => {
@@ -146,7 +138,6 @@ fn main() -> Result<()> {
                 return Ok(());
             }
         };
-        // Every cell's group was interned from this same manifest above.
         let group_id = group_names
             .iter()
             .position(|g| g == &cell.group)
@@ -183,8 +174,7 @@ fn main() -> Result<()> {
                 })
                 .collect();
 
-            // Format outside the lock so the critical section is just the
-            // buffered write and the aggregate fold.
+            // Formatted outside the lock.
             let mut cf_buf: Vec<u8> = Vec::new();
             let mut pair_buf: Vec<u8> = Vec::new();
             for row in &rows {
@@ -211,11 +201,7 @@ fn main() -> Result<()> {
         Ok(())
     })?;
 
-    // Feature-level aggregates per set, written sorted by (feature_id, group).
-    // Aggregates are keyed by integer indices; reconstruct the names here and
-    // sort lexically so the output order is stable and independent of the
-    // HashMap iteration order. The feature index breaks ties so the order is
-    // fully determined even if two features share a feature_id.
+    // Sorted by (feature_id, group), then feature index, so the row order is fixed.
     for ((set, sink), feat_writer) in sets.iter().zip(sinks).zip(feat_writers.iter_mut()) {
         let agg = sink.into_inner().expect("sink mutex poisoned").agg;
         let w: &mut dyn Write = &mut **feat_writer;
@@ -262,8 +248,6 @@ fn main() -> Result<()> {
             write!(w, "\t")?;
             write_opt(w, jsd)?;
             write!(w, "\t")?;
-            // jsd_norm: jsd normalized by 2 * H(mean_meth_mean), NA outside the
-            // allowed methylation range.
             let jsd_norm_value = jsd.and_then(|j| e.meth.mean().and_then(|m| jsd_norm(j, m)));
             write_opt(w, jsd_norm_value)?;
             writeln!(w)?;
@@ -280,8 +264,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Welford online accumulator for mean and sample variance. Used so the
-/// feature-level aggregates need not retain every per-cell value.
+/// Welford online mean and sample variance.
 #[derive(Default)]
 struct Welford {
     n: u64,
@@ -311,7 +294,7 @@ impl Welford {
     }
 }
 
-/// Streaming feature-level aggregate for one (feature, group).
+/// One (feature, group).
 #[derive(Default)]
 struct AggEntry {
     cov_sum: u64,
@@ -341,8 +324,6 @@ fn write_cell_feature_row(
     write!(w, "\t{}\t{}", row.n_zeros, row.n_ones)?;
     if row.is_scored(min_n, min_pairs) {
         write!(w, "\t{:.6}", row.i_total_value)?;
-        // i_norm: i_total normalized by k_max * H(mean_meth), NA outside the
-        // allowed methylation range.
         let i_norm_value = row
             .mean_meth
             .and_then(|m| i_norm(row.i_total_value, i_max_lag as f64, m));
@@ -391,19 +372,15 @@ struct FeatureSet {
     pair_path: PathBuf,
 }
 
-/// Per-set mutable state shared across the parallel cell workers behind a
-/// `Mutex`. The feature.tsv writer is not here: it is touched only before and
-/// after the parallel section, never concurrently.
+/// Shared by the cell workers behind a `Mutex`.
 struct SetSink {
     cf_writer: Box<dyn Write + Send>,
     pair_writer: Box<dyn Write + Send>,
-    /// Keyed by (feature index within the set, interned group id) so the hot
-    /// per-row fold does not allocate a fresh key string each time.
+    /// Keyed by (feature index within the set, group id).
     agg: HashMap<(u32, u32), AggEntry>,
 }
 
-/// One scored (cell, feature). `feature_id` borrows from the feature set, which
-/// outlives the short-lived per-(cell, set) batch this row belongs to.
+/// One scored (cell, feature).
 struct CellFeatureRow<'a> {
     feature_id: &'a str,
     n_covered: u32,
@@ -446,9 +423,7 @@ fn write_headers(
     Ok(())
 }
 
-/// Derive a stable label for a BED path by stripping known BED and compression
-/// suffixes if present; otherwise use the file name as-is. Used to disambiguate
-/// output paths when multiple --features are supplied.
+/// File name without BED and compression suffixes; names the outputs of each --features.
 fn features_label(path: &Path) -> String {
     let raw = path
         .file_name()
@@ -508,7 +483,6 @@ mod tests {
 
     #[test]
     fn label_handles_multiple_dots() {
-        // Common case: dataset-tagged bed names like "mm10.heterochromatin.bed".
         assert_eq!(
             features_label(Path::new("/x/mm10.heterochromatin.bed")),
             "mm10.heterochromatin"

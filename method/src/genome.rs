@@ -5,7 +5,7 @@ use std::fs::OpenOptions;
 use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-/// Path of the cached CpG index for a FASTA: `<fasta>.cpg` next to the input.
+/// `<fasta>.cpg` next to the FASTA.
 pub fn cpg_index_path(fasta: &Path) -> PathBuf {
     let mut s = fasta.as_os_str().to_owned();
     s.push(".cpg");
@@ -18,9 +18,7 @@ fn cpg_index_lock_path(fasta: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// Ensure `<fasta>.cpg` exists and return its path. Safe under concurrent calls:
-/// an exclusive flock on `<fasta>.cpg.lock` plus write-to-temp + atomic rename
-/// prevents partial files and duplicate scans.
+/// Safe under concurrent calls: flock on `<fasta>.cpg.lock`, temp file, atomic rename.
 pub fn ensure_cpg_index(fasta: &Path) -> Result<PathBuf> {
     let index = cpg_index_path(fasta);
     if index.exists() {
@@ -50,7 +48,6 @@ pub fn ensure_cpg_index(fasta: &Path) -> Result<PathBuf> {
     Ok(index)
 }
 
-/// Stream a FASTA and write the CpG index TSV via sibling temp + atomic rename.
 fn write_cpg_index_from_fasta(fasta: &Path, index: &Path) -> Result<()> {
     let parent = index.parent().unwrap_or(Path::new("."));
     let mut tmp = tempfile::Builder::new()
@@ -69,10 +66,8 @@ fn write_cpg_index_from_fasta(fasta: &Path, index: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Stream a FASTA and call `emit(chrom, pos)` for every CpG (0-based start of the C on +).
-///
-/// Single-pass, O(1) extra memory per chromosome. Tracks the last byte of the previous
-/// sequence line so that CpGs spanning a line break are caught.
+/// Calls `emit(chrom, pos)` per CpG, pos being the 0-based C on the + strand.
+/// A CpG split by a line break is found; memory use is constant.
 fn scan_fasta<R, F>(reader: R, mut emit: F) -> Result<()>
 where
     R: BufRead,
@@ -158,14 +153,13 @@ mod tests {
 
     #[test]
     fn cpg_spans_line_break() {
-        // C at end of line 1, G at start of line 2; CG starts at position 3 of chrom.
+        // C ends line 1, G starts line 2: CpG at 3.
         let v = collect(">chr1\nAAAC\nGAAA\n");
         assert_eq!(v, vec![("chr1".into(), 3)]);
     }
 
     #[test]
     fn multiple_cpgs_one_line() {
-        // CG at 0 and 5
         assert_eq!(
             collect(">chr1\nCGAAACG\n"),
             vec![("chr1".into(), 0), ("chr1".into(), 5)]
@@ -188,7 +182,6 @@ mod tests {
 
     #[test]
     fn cross_chrom_no_cpg_emitted() {
-        // Last char of chrom a is 'C', first char of chrom b is 'G'. Must not emit.
         let v = collect(">a\nAAAC\n>b\nGAAA\n");
         assert!(v.is_empty());
     }
@@ -207,7 +200,7 @@ mod tests {
     fn ensure_skips_existing_index() {
         let fa = write_fasta(">chr1\nACGT\n");
         let idx = cpg_index_path(fa.path());
-        // Pre-write a sentinel index that the FASTA scanner would NOT produce.
+        // A sentinel the FASTA scan would not produce.
         std::fs::write(&idx, "sentinel\t999\n").unwrap();
         let returned = ensure_cpg_index(fa.path()).unwrap();
         assert_eq!(returned, idx);

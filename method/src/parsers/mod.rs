@@ -1,8 +1,4 @@
-//! Per-cell methylation file parsers.
-//!
-//! All parsers normalise to a vector of MethCall records, one per CpG dinucleotide,
-//! with pos = 0-based start of the C on the + strand. Per-strand records are merged
-//! and counts summed.
+//! Parsers return one MethCall per CpG, pos being the 0-based C on +, strands summed.
 
 pub mod allc;
 pub mod bismark;
@@ -46,7 +42,6 @@ impl CellFormat {
         } else if name.ends_with(".cov") || name.contains(".cov.") {
             Self::Cov
         } else {
-            // allc is the most general single-cell format; default when nothing matches.
             Self::Allc
         }
     }

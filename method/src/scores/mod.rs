@@ -2,8 +2,7 @@ pub mod i_total;
 pub mod jsd;
 pub mod normalize;
 
-/// Plug-in Shannon entropy in bits.
-/// Counts that sum to 0 return 0.
+/// Plug-in Shannon entropy in bits; 0 for empty counts.
 pub fn shannon_entropy(counts: &[u32]) -> f64 {
     let n: u32 = counts.iter().sum();
     if n == 0 {
@@ -26,13 +25,11 @@ mod tests {
 
     #[test]
     fn entropy_uniform_2() {
-        // {1, 1} -> log2(2) = 1.
         assert!((shannon_entropy(&[1, 1]) - 1.0).abs() < 1e-12);
     }
 
     #[test]
     fn entropy_uniform_4() {
-        // {1, 1, 1, 1} -> log2(4) = 2.
         assert!((shannon_entropy(&[1, 1, 1, 1]) - 2.0).abs() < 1e-12);
     }
 

@@ -5,12 +5,12 @@
 Mutual information between CpGs k positions apart.
 
 ```
-I_k     = H(X_i) + H(X_{i+k}) - H(X_i, X_{i+k}) - 1 / (2 N_k ln 2)
+I_k     = H(X_i) + H(X_{i+k}) - H(X_i, X_{i+k}) - E_0
 i_total = sum of I_k for k = 1..k_max
 i_norm  = i_total / (k_max * H(mean_meth))
 ```
 
-`N_k` is the number of pairs at lag k. Both CpGs of a pair are observed in the cell.
+`E_0` is the mean of the first three terms over all pair tables with the observed margins (hypergeometric). Both CpGs of a pair are observed in the cell.
 
 ## Across cells
 

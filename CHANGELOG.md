@@ -8,6 +8,7 @@ versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Documentation pages at <https://imallona.github.io/amet/>.
+- `i_total` subtracts the exact expectation under independence given the pair table margins. The first-order term was too large below 0.1 and above 0.9 methylation.
 
 - Bismark coverage files (`.cov`) are read; the CpG reference sets the strand.
 - `cell_feature.tsv.gz` gains an `i_norm` column and `feature.tsv.gz` gains a
@@ -18,7 +19,7 @@ versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - The Snakemake workflow moved to `imallona/amet_analysis`.
-- `i_k` is plug-in mutual information minus `1 / (2 N ln 2)`.
+- `i_k` is plug-in mutual information minus its expectation under independence.
   `jsd` is plug-in JSD minus its sampling bias. Neither is clamped at zero.
 - `--min-pairs-per-feature` (default 10) sets the lag-1 pairs a cell needs.
 - Normalization moved into the binary. The workflow no longer recomputes the

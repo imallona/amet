@@ -1,5 +1,5 @@
 //! Within-cell mutual information at lag k: I_k = H(X_i) + H(X_{i+k}) - H(X_i, X_{i+k}).
-//! The bias under independence, 1 / (2 N ln 2) bits for N pairs, is subtracted; no clamp at zero.
+//! Its expectation under independence, given the margins of the pair table, is subtracted; no clamp at zero.
 
 use super::shannon_entropy;
 use crate::kmer::PairCounts;
@@ -12,12 +12,55 @@ fn marginals_from_pairs(pairs: &PairCounts) -> ([u32; 2], [u32; 2]) {
     (xi, xj)
 }
 
-/// Expected plug-in I_k of independent pairs: 1 / (2 N ln 2) bits.
-pub fn independence_bias(n_pairs: u32) -> f64 {
-    if n_pairs == 0 {
+/// Hypergeometric terms below this fraction of the modal term are dropped.
+const NEGLIGIBLE_WEIGHT: f64 = 1e-12;
+
+/// Expected plug-in I_k of independent pairs with these margins, in bits.
+/// The count of 11 pairs is hypergeometric given the margins; the sum runs outwards from its mode.
+pub fn independence_bias(pairs: &PairCounts) -> f64 {
+    let (xi, xj) = marginals_from_pairs(pairs);
+    let n = pairs.total() as i64;
+    let (ones_i, ones_j) = (xi[1] as i64, xj[1] as i64);
+    let lowest = (ones_i + ones_j - n).max(0);
+    let highest = ones_i.min(ones_j);
+    if n == 0 || lowest == highest {
         return 0.0;
     }
-    1.0 / (2.0 * n_pairs as f64 * std::f64::consts::LN_2)
+    let table = |both: i64| -> [u32; 4] {
+        [
+            (n - ones_i - ones_j + both) as u32,
+            (ones_j - both) as u32,
+            (ones_i - both) as u32,
+            both as u32,
+        ]
+    };
+    // P(both + 1) / P(both)
+    let step_up = |both: i64| -> f64 {
+        ((ones_i - both) * (ones_j - both)) as f64
+            / ((both + 1) * (n - ones_i - ones_j + both + 1)) as f64
+    };
+    let mode = (((ones_i + 1) * (ones_j + 1)) / (n + 2)).clamp(lowest, highest);
+    let mut weight_sum = 1.0;
+    let mut joint_entropy_sum = shannon_entropy(&table(mode));
+    let mut weight = 1.0;
+    for both in mode..highest {
+        weight *= step_up(both);
+        if weight < NEGLIGIBLE_WEIGHT {
+            break;
+        }
+        weight_sum += weight;
+        joint_entropy_sum += weight * shannon_entropy(&table(both + 1));
+    }
+    weight = 1.0;
+    for both in (lowest..mode).rev() {
+        weight /= step_up(both);
+        if weight < NEGLIGIBLE_WEIGHT {
+            break;
+        }
+        weight_sum += weight;
+        joint_entropy_sum += weight * shannon_entropy(&table(both));
+    }
+    shannon_entropy(&xi) + shannon_entropy(&xj) - joint_entropy_sum / weight_sum
 }
 
 /// Plug-in I_k minus the independence bias; can be negative, 0 without pairs.
@@ -25,7 +68,7 @@ pub fn i_k(pairs: &PairCounts) -> f64 {
     if pairs.total() == 0 {
         return 0.0;
     }
-    i_k_uncorrected(pairs) - independence_bias(pairs.total())
+    i_k_uncorrected(pairs) - independence_bias(pairs)
 }
 
 pub fn i_k_uncorrected(pairs: &PairCounts) -> f64 {
@@ -139,12 +182,54 @@ mod tests {
     }
 
     #[test]
-    fn corrected_subtracts_independence_bias() {
-        // N = 100 pairs: bias = 1 / (200 ln 2) ~ 0.00721 bits.
-        let pairs = pc(25, 25, 25, 25);
-        assert!((i_k(&pairs) + 0.0072135).abs() < 1e-6);
-        let dependent = pc(50, 0, 0, 50);
-        assert!((i_k(&dependent) - (1.0 - 0.0072135)).abs() < 1e-6);
+    fn bias_of_a_two_by_two_table_with_two_ones_each() {
+        // 11 count is 0, 1, 2 with probability 1/6, 4/6, 1/6; I is 1, 0, 1 bit.
+        let pairs = pc(1, 1, 1, 1);
+        assert!((independence_bias(&pairs) - 1.0 / 3.0).abs() < 1e-12);
+        assert!((i_k(&pairs) + 1.0 / 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn bias_approaches_first_order_term() {
+        let pairs = pc(250, 250, 250, 250);
+        let first_order = 1.0 / (2.0 * 1000.0 * std::f64::consts::LN_2);
+        assert!((independence_bias(&pairs) / first_order - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn bias_is_zero_without_both_states() {
+        assert_eq!(independence_bias(&pc(20, 0, 0, 0)), 0.0);
+        assert_eq!(i_k(&pc(0, 0, 0, 20)), 0.0);
+    }
+
+    #[test]
+    fn bias_is_smaller_than_first_order_at_low_methylation() {
+        let pairs = pc(26, 1, 1, 0);
+        let first_order = 1.0 / (2.0 * 28.0 * std::f64::consts::LN_2);
+        let bias = independence_bias(&pairs);
+        assert!(bias > 0.0 && bias < first_order / 2.0);
+    }
+
+    #[test]
+    fn bias_matches_full_enumeration() {
+        fn choose(n: u32, k: u32) -> f64 {
+            (0..k).fold(1.0, |acc, i| acc * (n - i) as f64 / (i + 1) as f64)
+        }
+        let pairs = pc(30, 9, 7, 6);
+        let (n, ones_i, ones_j) = (52u32, 13u32, 15u32);
+        let mut expected = 0.0;
+        for both in 0..=13u32 {
+            let weight =
+                choose(ones_i, both) * choose(n - ones_i, ones_j - both) / choose(n, ones_j);
+            let table = pc(
+                n - ones_i - ones_j + both,
+                ones_j - both,
+                ones_i - both,
+                both,
+            );
+            expected += weight * i_k_uncorrected(&table);
+        }
+        assert!((independence_bias(&pairs) - expected).abs() < 1e-9);
     }
 
     #[test]

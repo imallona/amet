@@ -6,6 +6,7 @@
 
 pub mod allc;
 pub mod bismark;
+pub mod cov;
 pub mod scnmt;
 
 use crate::MethCall;
@@ -18,6 +19,7 @@ pub enum CellFormat {
     Allc,
     Scnmt,
     Bismark,
+    Cov,
 }
 
 impl CellFormat {
@@ -26,6 +28,7 @@ impl CellFormat {
             "allc" | "methylpy" => Some(Self::Allc),
             "scnmt" | "cpg_level" => Some(Self::Scnmt),
             "bismark" | "singlec" => Some(Self::Bismark),
+            "cov" | "bismark_cov" => Some(Self::Cov),
             _ => None,
         }
     }
@@ -40,6 +43,8 @@ impl CellFormat {
             Self::Scnmt
         } else if name.contains(".singlec.") || name.contains(".bismark.") {
             Self::Bismark
+        } else if name.ends_with(".cov") || name.contains(".cov.") {
+            Self::Cov
         } else {
             // allc is the most general single-cell format; default when nothing matches.
             Self::Allc
@@ -56,6 +61,7 @@ pub fn read_cell(
         CellFormat::Allc => allc::read(path, reference),
         CellFormat::Scnmt => scnmt::read(path, reference),
         CellFormat::Bismark => bismark::read(path, reference),
+        CellFormat::Cov => cov::read(path, reference),
     }
 }
 
@@ -94,6 +100,15 @@ mod detection_tests {
         assert_eq!(CellFormat::parse("Bismark"), Some(CellFormat::Bismark));
         assert_eq!(CellFormat::parse("singleC"), Some(CellFormat::Bismark));
         assert_eq!(CellFormat::parse("nonsense"), None);
+    }
+
+    #[test]
+    fn detect_cov() {
+        assert_eq!(
+            CellFormat::detect_from_path(Path::new("GSM_xxx_CpG.cov.gz")),
+            CellFormat::Cov
+        );
+        assert_eq!(CellFormat::parse("cov"), Some(CellFormat::Cov));
     }
 
     #[test]

@@ -7,6 +7,7 @@ versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Bismark coverage files (`.cov`) are read; the CpG reference sets the strand.
 - `cell_feature.tsv.gz` gains an `i_norm` column and `feature.tsv.gz` gains a
   `jsd_norm` column: the methylation-normalized within-cell and across-cell
   scores, `i_total / (k_max * H(mean_meth))` and `jsd / (2 * H(mean_meth_mean))`.

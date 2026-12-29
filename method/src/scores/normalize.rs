@@ -1,17 +1,12 @@
-//! Methylation-normalized scores i_norm and jsd_norm.
-//!
-//! i_norm and jsd_norm divide a raw score by the binary Shannon entropy H(p)
-//! of the average methylation p. H(p) collapses to zero as p approaches 0 or
-//! 1, so the ratio is only defined over a fixed allowed methylation range: a
-//! value is normalized only when 0.1 <= p < 0.9, and is NA (None) otherwise.
-//! The range edges are fixed constants, not data-derived quantiles.
+//! i_norm and jsd_norm divide a score by the binary entropy H(p) of mean methylation p.
+//! H(p) goes to 0 at the edges, so both are None unless 0.1 <= p < 0.9.
 
-/// Lower edge of the allowed methylation range (inclusive) for normalization.
+/// Inclusive.
 pub const METH_LO: f64 = 0.1;
-/// Upper edge of the allowed methylation range (exclusive) for normalization.
+/// Exclusive.
 pub const METH_HI: f64 = 0.9;
 
-/// Binary Shannon entropy H(p) in bits. Returns 0 at p <= 0 or p >= 1.
+/// H(p) in bits; 0 at p <= 0 or p >= 1.
 pub fn shannon_binary(p: f64) -> f64 {
     if p <= 0.0 || p >= 1.0 {
         0.0
@@ -20,14 +15,11 @@ pub fn shannon_binary(p: f64) -> f64 {
     }
 }
 
-/// True when p lies in the allowed methylation range [METH_LO, METH_HI).
 fn in_allowed_range(p: f64) -> bool {
     (METH_LO..METH_HI).contains(&p)
 }
 
-/// Within-cell normalized score: i_total / (k_max * H(mean_meth)).
-/// None when mean_meth is outside the allowed range or the denominator is not
-/// positive.
+/// i_total / (k_max * H(mean_meth)); None outside the allowed range.
 pub fn i_norm(i_total: f64, k_max: f64, mean_meth: f64) -> Option<f64> {
     if !in_allowed_range(mean_meth) {
         return None;
@@ -40,9 +32,7 @@ pub fn i_norm(i_total: f64, k_max: f64, mean_meth: f64) -> Option<f64> {
     }
 }
 
-/// Across-cell normalized score: jsd / (2 * H(mean_meth_mean)).
-/// None when mean_meth_mean is outside the allowed range or the denominator is
-/// not positive.
+/// jsd / (2 * H(mean_meth_mean)); None outside the allowed range.
 pub fn jsd_norm(jsd: f64, mean_meth_mean: f64) -> Option<f64> {
     if !in_allowed_range(mean_meth_mean) {
         return None;

@@ -1,18 +1,10 @@
-//! Within-cell mutual-information score.
-//!
-//! For lag k:
-//!   I_k = H(X_i) + H(X_{i+k}) - H(X_i, X_{i+k})
-//!
-//! The plug-in estimate of I_k from N pairs is biased upward by 1 / (2 N ln 2) bits
-//! when the two positions are independent. I_k subtracts that term and is not clamped
-//! at zero, so its mean over cells is zero for a sequence without comethylation
-//! structure, at any methylation level and any number of pairs.
+//! Within-cell mutual information at lag k: I_k = H(X_i) + H(X_{i+k}) - H(X_i, X_{i+k}).
+//! The bias under independence, 1 / (2 N ln 2) bits for N pairs, is subtracted; no clamp at zero.
 
 use super::shannon_entropy;
 use crate::kmer::PairCounts;
 
-/// Per-position marginal counts derived from a pair-count table for lag k.
-/// X_i counts: row sums; X_{i+k} counts: column sums.
+/// Row sums count X_i, column sums count X_{i+k}.
 fn marginals_from_pairs(pairs: &PairCounts) -> ([u32; 2], [u32; 2]) {
     let c = pairs.counts;
     let xi = [c[0] + c[1], c[2] + c[3]];
@@ -20,8 +12,7 @@ fn marginals_from_pairs(pairs: &PairCounts) -> ([u32; 2], [u32; 2]) {
     (xi, xj)
 }
 
-/// Expected plug-in mutual information of a 2x2 table of `n_pairs` independent pairs,
-/// in bits.
+/// Expected plug-in I_k of independent pairs: 1 / (2 N ln 2) bits.
 pub fn independence_bias(n_pairs: u32) -> f64 {
     if n_pairs == 0 {
         return 0.0;
@@ -29,8 +20,7 @@ pub fn independence_bias(n_pairs: u32) -> f64 {
     1.0 / (2.0 * n_pairs as f64 * std::f64::consts::LN_2)
 }
 
-/// I_k at one lag: plug-in mutual information minus its bias under independence.
-/// Can be negative. Returns 0 when there are no pairs.
+/// Plug-in I_k minus the independence bias; can be negative, 0 without pairs.
 pub fn i_k(pairs: &PairCounts) -> f64 {
     if pairs.total() == 0 {
         return 0.0;
@@ -38,7 +28,6 @@ pub fn i_k(pairs: &PairCounts) -> f64 {
     i_k_uncorrected(pairs) - independence_bias(pairs.total())
 }
 
-/// Plug-in mutual information at one lag, without bias correction.
 pub fn i_k_uncorrected(pairs: &PairCounts) -> f64 {
     if pairs.total() == 0 {
         return 0.0;
@@ -51,12 +40,11 @@ pub fn i_k_uncorrected(pairs: &PairCounts) -> f64 {
     if i < 0.0 { 0.0 } else { i }
 }
 
-/// Sum of plug-in I_k over k=1..k_max. Each pair table corresponds to one lag.
 pub fn i_total_uncorrected(per_lag_pairs: &[PairCounts]) -> f64 {
     per_lag_pairs.iter().map(i_k_uncorrected).sum()
 }
 
-/// Sum of bias-corrected I_k over k=1..k_max.
+/// Sum of I_k over lags, one pair table per lag.
 pub fn i_total(per_lag_pairs: &[PairCounts]) -> f64 {
     per_lag_pairs.iter().map(i_k).sum()
 }
@@ -73,30 +61,28 @@ mod tests {
 
     #[test]
     fn iid_uniform_balanced_gives_zero() {
-        // Uniform {0,1} marginal, independent: pair counts proportional to (1,1,1,1).
-        // H(X_i) = H(X_j) = 1; H(joint) = 2; I = 1+1-2 = 0.
+        // H(X_i) = H(X_j) = 1, H(joint) = 2, I = 0.
         let pairs = pc(25, 25, 25, 25);
         assert!(i_k_uncorrected(&pairs).abs() < 1e-12);
     }
 
     #[test]
     fn iid_skewed_gives_zero() {
-        // Marginal p = 0.1, independent: pair counts proportional to (0.81, 0.09, 0.09, 0.01).
-        // I should be 0 regardless of p.
+        // Independent at p = 0.1.
         let pairs = pc(81, 9, 9, 1);
         assert!(i_k_uncorrected(&pairs).abs() < 1e-12);
     }
 
     #[test]
     fn perfect_dependence_gives_full_marginal_entropy() {
-        // X_i = X_j: only diagonal entries non-zero. I = H(X_i) = 1 bit at p=0.5.
+        // X_i = X_j: I = H(X_i) = 1 bit at p = 0.5.
         let pairs = pc(50, 0, 0, 50);
         assert!((i_k_uncorrected(&pairs) - 1.0).abs() < 1e-12);
     }
 
     #[test]
     fn perfect_anti_dependence_also_full() {
-        // X_j = 1 - X_i: only off-diagonal entries non-zero. Still I = H(X_i) = 1.
+        // X_j = 1 - X_i: I = H(X_i) = 1 bit.
         let pairs = pc(0, 50, 50, 0);
         assert!((i_k_uncorrected(&pairs) - 1.0).abs() < 1e-12);
     }
@@ -130,15 +116,10 @@ mod tests {
 
     #[test]
     fn period3_has_zero_lag1_nonzero_lag3() {
-        // Sequence "010010010" has zero lag-1 mutual info? Actually periodic structure.
-        // Let's verify:
-        // 010010010: lag-1 pairs: 01,10,00,01,10,00,01,10 = {01:3, 10:3, 00:2, 11:0}
+        // 010010010, lag-1 pairs: {00:2, 01:3, 10:3}.
         let pairs1 = pc(2, 3, 3, 0);
         let i1 = i_k_uncorrected(&pairs1);
-        // It is not zero because the marginals differ from joint factorisation here.
-        // What matters: lag-3 picks up the periodicity.
-        // lag-3 pairs of "010010010": positions (0,3),(1,4),(2,5),(3,6),(4,7),(5,8) =
-        //   (0,0),(1,1),(0,0),(0,0),(1,1),(0,0) = {00:4, 11:2}
+        // lag-3 pairs: {00:4, 11:2}.
         let pairs3 = pc(4, 0, 0, 2);
         let i3 = i_k_uncorrected(&pairs3);
         assert!(

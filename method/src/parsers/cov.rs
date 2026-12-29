@@ -1,10 +1,5 @@
-//! Bismark coverage format (`bismark2bedGraph`, `.cov`).
-//!
-//! No header. Columns: chr, start, end, methylation percentage, methylated count,
-//! unmethylated count. start is the 1-based position of the cytosine, on either
-//! strand, and the file carries no strand column. The CpG reference decides it:
-//! start - 1 is a CpG start for a + strand C, start - 2 for a - strand C. Rows
-//! that match neither are dropped. Counts of the two strands are summed.
+//! Bismark coverage, no header: chr, start (1-based C), end, percent, methylated, unmethylated.
+//! No strand column: start - 1 or start - 2 must be a reference CpG, else the row is dropped.
 
 use crate::MethCall;
 use crate::error::{AmetError, Result};

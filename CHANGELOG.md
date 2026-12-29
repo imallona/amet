@@ -8,8 +8,6 @@ versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Bismark coverage files (`.cov`) are read; the CpG reference sets the strand.
-- The marginal baseline figure keeps cells outside the `i_norm` methylation band in its unadjusted panel.
-- Lab-internal data linking scripts are removed.
 - `cell_feature.tsv.gz` gains an `i_norm` column and `feature.tsv.gz` gains a
   `jsd_norm` column: the methylation-normalized within-cell and across-cell
   scores, `i_total / (k_max * H(mean_meth))` and `jsd / (2 * H(mean_meth_mean))`.
@@ -17,6 +15,7 @@ versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The Snakemake workflow moved to `imallona/amet_analysis`.
 - `i_k` is plug-in mutual information minus `1 / (2 N ln 2)`.
   `jsd` is plug-in JSD minus its sampling bias. Neither is clamped at zero.
 - `--min-pairs-per-feature` (default 10) sets the lag-1 pairs a cell needs.

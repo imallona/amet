@@ -2,30 +2,8 @@ method/target
 **/*.rs.bk
 **/Cargo.lock
 .DS_Store
-
-# Workflow outputs
-results/
-workflow/.snakemake/
-.snakemake/
-workflow/.Rhistory
-workflow/.RData
-
-# knitr per-Rmd plot dirs (side effect of rmarkdown::render)
-workflow/Rmd/*_plots/
-
-# R artefacts
-.Rhistory
-.RData
-.Ruserdata
-
-# Editors
 .idea/
 .vscode/
 *.swp
 *~
-
-# Misc
 *.cpg
-
-# Local staging area, not part of the Snakemake workflow.
-tmp/

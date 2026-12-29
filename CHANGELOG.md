@@ -5,26 +5,23 @@ versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Added
 
 - Documentation pages at <https://imallona.github.io/amet/>.
-- `i_total` subtracts the exact expectation under independence given the pair table margins. The first-order term was too large below 0.1 and above 0.9 methylation.
-
 - Bismark coverage files (`.cov`) are read; the CpG reference sets the strand.
-- `cell_feature.tsv.gz` gains an `i_norm` column and `feature.tsv.gz` gains a
-  `jsd_norm` column: the methylation-normalized within-cell and across-cell
-  scores, `i_total / (k_max * H(mean_meth))` and `jsd / (2 * H(mean_meth_mean))`.
-  Both are NA outside the allowed methylation range [0.1, 0.9); no winsorizing.
+- `cell_feature.tsv.gz` has `i_norm`: `i_total / (k_max * H(mean_meth))`.
+- `feature.tsv.gz` has `jsd_norm`: `jsd / (2 * H(mean_meth_mean))`.
+- Both are NA outside methylation [0.1, 0.9).
 
 ### Changed
 
-- The Snakemake workflow moved to `imallona/amet_analysis`.
-- `i_k` is plug-in mutual information minus its expectation under independence.
-  `jsd` is plug-in JSD minus its sampling bias. Neither is clamped at zero.
+- `i_k` is plug-in mutual information minus its exact expectation under independence.
+- `jsd` is plug-in JSD minus its sampling bias.
+- Neither score is clamped at zero.
 - `--min-pairs-per-feature` (default 10) sets the lag-1 pairs a cell needs.
-- Normalization moved into the binary. The workflow no longer recomputes the
-  normalized scores in R: `workflow/scripts/score_adjust.R` is removed, and the
-  eval scripts and report Rmds read amet's `i_norm`/`jsd_norm` columns directly.
+- The Snakemake workflow is in `imallona/amet_analysis`.
 
 ## [0.1.1] - 2026-05-15
 
